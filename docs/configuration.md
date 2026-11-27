@@ -1,0 +1,140 @@
+# Configuration
+
+Settings live in `factory/config.json` in the target repository. Edit them from
+the dashboard (`python factory/bin/serve.py`); saved settings are validated and
+written back to the file, and previous versions are kept in
+`factory/config-history/`. Commit `config.json` so everyone running the factory
+shares the same settings.
+
+## Contents
+
+- [config.json](#configjson)
+- [Settings pages](#settings-pages)
+- [Per-job environment (.env.factory)](#per-job-environment-envfactory)
+- [Test users](#test-users)
+- [Agent tools](#agent-tools)
+- [Alerts](#alerts)
+- [Environment variables](#environment-variables)
+
+## config.json
+
+The defaults are in [template/factory/config.json](../template/factory/config.json).
+The full schema is in [CONTRACTS.md](../CONTRACTS.md#configjson-validated-by-factorylibconfigpy-the-dashboard-edits-it).
+
+| Key | What it controls |
+|---|---|
+| `base_branch`, `merge_method` | Branch that jobs start from and merge into; `merge`, `squash` or `rebase` (must be allowed by the repository) |
+| `concurrency`, `max_rounds` | Jobs running at once (default 1); implement/review rounds before escalating (default 3) |
+| `labels` | The queue, needs-info and needs-human label names |
+| `models` | Model per agent role |
+| `routing` | Per risk level (`low`, `medium`, `high`): code reviewer model, `auto_merge`, `light_review` |
+| `surface_reviewers`, `always_human_surfaces` | Extra reviewers per area; areas that always need a human (default: data, access, integration) |
+| `checks`, `checks_none_ok` | The gate's check steps; whether running with no checks is allowed |
+| `env` | Per-job environment: `.env` template, database name, `db_create`/`db_drop`/`migrate`/`seed`/`dev_server` commands, `login_path`, allowed local hosts |
+| `ports` | Base port and step per job (default 5100, 10) |
+| `protected_paths`, `diff_budget` | Gate rules: paths a job may not change; max lines and files per risk |
+| `cost_caps_usd`, `prices_usd_per_mtok` | Optional cost caps per job and per run; model prices for cost estimates |
+| `runner` | Default agent tool, per-role tools, agent timeout, GitHub poll interval, and each tool's command template |
+
+## Settings pages
+
+The dashboard's Settings shows everything in `config.json` in five sections.
+
+**Checks**: the gate's check steps, run before review and again before merging,
+and **Test on main** to try them on the base branch.
+
+![Settings: check steps and the Test on main button](screenshots/settings-checks.png)
+
+**Review & merge**: the model for each agent and, per risk level, the code
+reviewer, **Auto-merge** and **Light review**. Light review gives UI work the UI
+reviewer only (not UX too); security, data and access reviewers always stay, and
+high risk always gets every reviewer.
+
+![Settings: model per agent, auto-merge and light review per risk](screenshots/settings-review.png)
+
+**Agent tools**: which CLI runs the agents, a different tool per agent if you
+want, and each tool's command and model names.
+
+![Settings: which CLI runs the agents, per role](screenshots/settings-agent-tools.png)
+
+**General**: git and shell, limits and cost caps, **Prices** (USD per million
+tokens per model, so tools that report only tokens get a cost too; models used on
+jobs without a price show up as one-click buttons), and **Alerts**.
+
+![Settings: limits, cost caps and prices per million tokens](screenshots/settings-prices.png)
+
+## Per-job environment (.env.factory)
+
+If your app needs a database or env file to run its checks, create a
+`.env.factory` template in the repository root with **local-only** values. Each
+job gets its own `.env` written from it, and `env.db_create`, `migrate` and
+`seed` run for the job's own database. Commands and the template can use these
+placeholders, which are also exported as `FACTORY_*` environment variables:
+
+| Placeholder | Environment variable | Value |
+|---|---|---|
+| `{JOB}` | `FACTORY_JOB` | Job id, for example `045-add-a-priority-column` |
+| `{N}` | `FACTORY_N` | Job number |
+| `{PORT}` | `FACTORY_PORT` | The port for this job and role |
+| `{DB}` | `FACTORY_DB` | The job's database name (default `{project}_job_{n}`) |
+| `{WORKTREE}` | `FACTORY_WORKTREE` | The job's worktree path |
+
+Example with safe, local-only values:
+
+```dotenv
+DATABASE_URL=postgres://localhost:5432/{DB}
+PORT={PORT}
+```
+
+Any value that points at a host not in `env.local_hosts` (default `localhost`,
+`127.0.0.1`, `::1`) is refused before a command runs.
+
+## Test users
+
+`factory/seed-users.json` describes test-only users per role, so reviewers can
+sign in for screenshots with `shot.py`. Alternatively set `env.login_path` to a
+dev-only sign-in URL such as `/dev-login?as={ROLE}`. The file format is in the
+docstring of [template/factory/bin/shot.py](../template/factory/bin/shot.py).
+Never put real accounts there.
+
+## Agent tools
+
+`runner.harness` is the default tool for every role; `runner.role_harness`
+overrides it per role. Each entry under `runner.harnesses` has a command
+template (`cmd`), how the prompt is passed (`stdin` or `file`), the output format
+and the model names. Presets:
+
+| Tool | Status |
+|---|---|
+| Claude Code (`claude -p`) | Verified preset (checked against Claude Code 2.1.286); records cost per agent |
+| Codex (`codex exec`) | Preset; used with Codex 0.170 and DeepSeek models. Exact tokens come from Codex's session files. Compare with your `codex exec --help` and set model names |
+| DeepSeek (`deepseek exec`) | Preset, **not verified**: DeepSeek's terminal agents differ; set the real command |
+
+After changing tools, run `python factory/bin/run.py doctor`.
+
+## Alerts
+
+**Settings → General → Alerts** chooses which events notify you: a job needs
+you, intake asked the author something, the runner stopped a job, or a job was
+merged or rejected.
+
+- **Browser notifications** work while the dashboard is open in a tab, even in
+  the background. Turn them on in each browser you use.
+- **Webhook** for Slack, Discord or anything that accepts a JSON POST
+  (`{"text": …, "content": …}`). It reaches you even with the dashboard closed.
+  A webhook address is a secret, so it is stored only on this machine in
+  `factory/jobs/_alerts/settings.json`, never in `config.json`. **Send a test**
+  checks it.
+
+## Environment variables
+
+None are required in normal use.
+
+| Variable | Purpose |
+|---|---|
+| `FACTORY_REPO` | Overrides the repository root (used by tests) |
+| `FACTORY_GH` | Path to a stand-in `gh` (used by tests) |
+| `FACTORY_IMAGE_HOSTS` | Comma-separated extra hosts allowed for issue images |
+| `FACTORY_NO_WEBHOOK` | When set, alerts are logged but not posted to the webhook |
+| `CLAUDE_CONFIG_DIR` | Where Claude Code keeps its transcripts (for cost) |
+| `CODEX_HOME` | Where Codex keeps its session files (for exact token counts) |

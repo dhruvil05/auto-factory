@@ -46,13 +46,24 @@ def main(a):
     out = None
     if a[:2] == ["api", "user"]:
         out = OPERATOR
-    elif a[0] == "api":  # GitHub's rendered HTML of an issue or its comments (for signed image links)
-        m = next((re.match(r"repos/\{owner\}/\{repo\}/issues/(\d+)(/comments)?", x) for x in a[1:]
-                  if x.startswith("repos/")), None)
+    elif a[0] == "api":
+        path = next((x for x in a[1:] if x.startswith("repos/")), "").split("?")[0]
+        m = re.match(r"repos/\{owner\}/\{repo\}/issues/(\d+)(/comments)?$", path)
+        r = re.match(r"repos/\{owner\}/\{repo\}/pulls/(\d+)/reviews(?:/(\d+)/comments)?$", path)
         issue = s["issues"].get(m.group(1)) if m else None
-        if issue is not None:
-            out = ([{"body_html": c.get("body_html", "")} for c in issue["comments"]] if m.group(2)
+        pr = s.get("prs", {}).get((m or r).group(1)) if (m or r) else None
+        if issue is not None:  # GitHub's rendered HTML of an issue or its comments (for signed image links)
+            out = ([{"body_html": c.get("body_html", ""), "body": c["body"], "user": {"login": c["author"]["login"]},
+                     "created_at": c["createdAt"]} for c in issue["comments"]] if m.group(2)
                    else {"body_html": issue.get("body_html", "")})
+        elif m and m.group(2) and pr is not None:  # a PR's conversation comments (tests add them as api_comments)
+            out = pr.get("api_comments", [])
+        elif r and pr is not None:  # a PR's reviews, or one review's line comments
+            reviews = pr.get("reviews", [])
+            if r.group(2):
+                out = next((rv.get("comments", []) for rv in reviews if str(rv["id"]) == r.group(2)), [])
+            else:
+                out = [{k: v for k, v in rv.items() if k != "comments"} for rv in reviews]
     elif a[0] == "issue":
         if a[1] == "list":
             label = opt(a, "--label")

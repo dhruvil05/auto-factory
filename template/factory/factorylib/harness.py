@@ -317,14 +317,17 @@ def run_agent(cfg, job, role, task, model_tier, port=None, role_for_port=None, s
     # a run's session starts with its prompt (stdin) or the prompt file's path (file mode)
     file_named = f"{job['id']}/runs/{stem}.prompt.md"
     needles = ((f"Job: {job['id']}.", file_named), (f"Role: {role}.", file_named)) if codex else None
+    # The log fills as the agent works (the dashboard shows its last lines); it is rewritten whole at the end.
+    log_file = runs / f"{stem}.log"
+    log_file.write_text(f"$ {command}\n\n", encoding="utf-8")
     live = LiveUsage(runs / f"{stem}.live", {"role": role, "harness": name, "model": model or "(tool default)",
-                                             "started": started}, needles)
+                                             "started": started, "log": f"runs/{stem}.log"}, needles)
     live.start()
     try:
         code, out, _, timed_out = run_command(command, paths.REPO, cfg["shell"],
                                               cfg["runner"]["agent_timeout_minutes"] * 60, env,
                                               input_text=prompt if h["prompt"] == "stdin" else None,
-                                              should_stop=stop_check if should_stop else None)
+                                              should_stop=stop_check if should_stop else None, live_file=log_file)
     finally:
         live.finish()
     reply, cost, err = parse_output(h["output"], out)
@@ -347,7 +350,7 @@ def run_agent(cfg, job, role, task, model_tier, port=None, role_for_port=None, s
         "reply": reply, "error": err, "log": f"runs/{stem}.log",
     }
     note = "\n\n[auto-factory: stopped from the dashboard; the step runs again on resume]\n" if ended else ""
-    (runs / f"{stem}.log").write_text(f"$ {command}\n\n{out}{note}", encoding="utf-8")
+    log_file.write_text(f"$ {command}\n\n{out}{note}", encoding="utf-8")
     atomic_write(runs / f"{stem}.json", json.dumps(record, indent=2) + "\n")
     (runs / f"{n:03d}.reserved").unlink(missing_ok=True)
     return record

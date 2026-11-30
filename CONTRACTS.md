@@ -25,6 +25,7 @@ Paths below are relative to the **target repo** the factory is installed in
 <repo>/factory/jobs/<job-id>/               runtime state (gitignored)
 <repo>/factory/jobs/<job-id>/attachments/   images from the issue (image-<k>.<ext>), for the agents
 <repo>/factory/jobs/_runner/                the runner's lock, state.json, STOP request, runner.log
+<repo>/factory/jobs/_alerts/                settings.json (webhook, events; this machine only) and events.jsonl
 <repo>/factory/config-history/              previous settings (gitignored)
 <repo>/.worktrees/<job-id>/                 each job's worktree (gitignored)
 ```
@@ -434,6 +435,57 @@ While an agent runs, `runs/NNN-<role>.live` (`{role, harness, model, started,
 usage, beat}`) is rewritten every 5 seconds. For Codex it carries the session's
 running totals, found by its start time and the job and role in its task. It
 is deleted when the run ends. A file not rewritten for 30 seconds is ignored.
+The run also has `"log": "runs/NNN-<role>.log"`. The log starts as
+`$ <command>` and a blank line, gets the agent's output appended as it comes,
+and is rewritten whole when the run ends.
+
+## Alerts
+
+`factorylib/alerts.py` appends one JSON line per event to
+`factory/jobs/_alerts/events.jsonl`:
+
+```json
+{"id": 1795247000000000000, "at": "…", "event": "waiting", "job": "001-x",
+ "title": "#7 Status filter", "detail": "needs you: …", "text": "#7 Status filter: needs you: …",
+ "url": "<PR or issue URL>"}
+```
+
+The events and when they happen:
+
+| Event | When |
+|---|---|
+| `waiting` | `job.py` moves a job to needs-human |
+| `question` | → needs-info |
+| `merged` | → merged |
+| `rejected` | → rejected |
+| `stopped` | `run.py` writes `runs/stopped.md` |
+| `webhook-failed` | a webhook post failed; logged only |
+
+The newest 200 are kept.
+
+When `settings.json` has a `webhook` and the event is in `events` (default:
+waiting, question, stopped, merged), it is POSTed as
+`{"text", "content", "event", "job", "url"}` with a 5-second timeout.
+
+- The address must be `https://`, or `http://` to localhost.
+- An alert never raises.
+- `FACTORY_NO_WEBHOOK=1` turns posting off.
+
+## Feedback on the PR
+
+`job.py queue` checks each needs-human job's PR for comments and submitted
+reviews that start with `/factory`. Only these count:
+
+- written by `gh`'s logged-in account (the operator);
+- created after the job's `ended` (when it started waiting) and after
+  `pr_feedback_upto` in job.json (the newest comment already taken), so
+  nothing is taken twice.
+
+Review line comments are added as ``- `path` line N: comment``.
+`/factory reject <why>` runs `job.py reject`. Anything else runs
+`job.py feedback` with the texts in time order, then replies "got your
+feedback" on the PR. The row is `resume … implement feedback on the PR`.
+The needs-human comment on the PR explains this.
 
 Job cost (`job.json` `cost`, recomputed by `serve.py` on each refresh):
 
@@ -460,8 +512,8 @@ of `127.0.0.1:<port>` or `localhost:<port>`. JSON in, JSON out.
 
 ```
 GET  /                              dashboard/index.html
-GET  /api/state                     {project, paused, config, config_dirty, jobs: [job.json + stopped], slots: {used, total}, preflight, runner}
-GET  /api/jobs/<id>                 {job, files: [{path, first_line, summary: [..], size}]}
+GET  /api/state                     {project, paused, config, config_dirty, jobs: [job.json + stopped], slots: {used, total}, preflight, runner, server_outdated, alerts: [last 30 events]}
+GET  /api/jobs/<id>                 {job, files: [{path, first_line, summary: [..], size}], working: [{role, harness, model, started, log, log_size, tokens, tail}]}
 GET  /api/jobs/<id>/file?path=<p>   {path, content}, or the bytes for .png/.jpg/.gif/.webp (path must stay inside the job folder)
 POST /api/config                    {config} → 200 {config} | 400 {errors: [..]} | 409 {error} (a job is in gate/merging)
 GET  /api/config/history            {entries: [{name, at}]}
@@ -474,7 +526,12 @@ POST /api/jobs/<id>/reject          {text} → {job}
 POST /api/jobs/<id>/control         {action: pause|stop|resume|retry} → {job, message} | 409 {error}
 GET  /api/runner                    {runner, log}   (log: the last 200 lines of runner.log)
 POST /api/runner                    {action: start|stop|stop-now} → {runner, message} | 409 {error}
+GET  /api/alerts                    {webhook_set, webhook_hint, events, event_names}   (never the full webhook)
+POST /api/alerts                    {events, webhook?} → the same | 400 {error}   (no webhook: keep it; "": remove it)
+POST /api/alerts/test               {} → {ok} | 409 (no webhook) | 502 {error}
 ```
+
+`working.tail` holds the last 80 lines, at most 48 KB, of a running agent's log.
 
 `runner` = `{running, stopping, pid, started, beat, watch, issue, phase,
 active, stopped}` while one runs, else `{running: false, last}`. In

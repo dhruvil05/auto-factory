@@ -170,6 +170,29 @@ class ServeTest(unittest.TestCase):
             self.assertEqual(r.headers.get_content_type(), "image/jpeg")
             self.assertEqual(r.read(), b"\xff\xd8\xff\xe0fake jpeg")
 
+    def test_alert_settings_stay_local_and_hide_the_webhook(self):
+        status, data = self.call("/api/alerts")
+        self.assertEqual(status, 200)
+        self.assertFalse(data["webhook_set"])
+        self.assertIn("waiting", data["event_names"])
+        self.assertEqual(self.call("/api/alerts", {"events": ["waiting"], "webhook": "http://example.com/x"})[0], 400)
+        self.assertEqual(self.call("/api/alerts", {"events": ["nope"]})[0], 400)
+        self.assertEqual(self.call("/api/alerts/test", {})[0], 409)                     # nothing to test yet
+        hook = "https://hooks.slack.com/services/T000/B000/abcdefghijklmnop1234"
+        status, data = self.call("/api/alerts", {"events": ["waiting", "stopped"], "webhook": hook})
+        self.assertEqual(status, 200, data)
+        self.assertTrue(data["webhook_set"])
+        self.assertNotIn("abcdefghijklmnop", data["webhook_hint"])                      # the secret part stays hidden
+        self.assertTrue(data["webhook_hint"].endswith("1234"))
+        self.assertEqual(self.call("/api/alerts", {"events": ["merged"]})[1]["events"], ["merged"])  # webhook kept
+        saved = json.loads((self.sb.repo / "factory/jobs/_alerts/settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["webhook"], hook)
+        self.assertNotIn("hooks.slack.com", (self.sb.repo / "factory/config.json").read_text(encoding="utf-8"))
+        self.assertFalse(self.call("/api/alerts", {"events": ["merged"], "webhook": ""})[1]["webhook_set"])
+        self.assertIsInstance(self.call("/api/state")[1]["alerts"], list)
+        status, data = self.call(f"/api/jobs/{self.job_id}")
+        self.assertEqual(data["working"], [])                                             # nothing running
+
     def test_dashboard_page(self):
         status, body = self.call("/")
         if (self.sb.repo / "factory/dashboard/index.html").exists():

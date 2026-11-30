@@ -77,6 +77,7 @@ def main():
         codex.turn()
 
     if calls[role] == 1 and role in plan.get("sleep_once", {}):  # a long first run, to pause or stop it
+        print(f"{role}: reading the spec", flush=True)  # output while it works (the dashboard shows it live)
         time.sleep(plan["sleep_once"][role])
     if role in plan.get("tool_error", []) or (calls[role] == 1 and role in plan.get("tool_error_once", [])):
         print(json.dumps({"type": "result", "result": "Failed to authenticate: session expired",

@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from factorylib import config, cost, jobs, paths  # noqa: E402
+from factorylib import alerts, config, cost, jobs, paths  # noqa: E402
 from factorylib import runner as runstate  # noqa: E402
 from factorylib.files import first_line, summary_bullets  # noqa: E402
 from factorylib.proc import git  # noqa: E402
@@ -129,6 +129,47 @@ def stopped_reason(job_id):
 
 
 _cost_cache = {}
+TAIL_BYTES = 48 * 1024
+TAIL_LINES = 80
+
+
+def working(job_id):
+    """The agents working on a job right now: role, tool, start time and the last lines of
+    their output (the runner appends it to the log as it comes)."""
+    runs = paths.job_dir(job_id) / "runs"
+    out = []
+    now = time.time()
+    for f in sorted(runs.glob("*.live")) if runs.exists() else []:
+        try:
+            if now - f.stat().st_mtime > cost.LIVE_FRESH or (runs / f"{f.stem}.json").exists():
+                continue
+            info = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        log = runs / f"{f.stem}.log"
+        tail, size = "", 0
+        try:
+            size = log.stat().st_size
+            with open(log, "rb") as fh:
+                fh.seek(max(0, size - TAIL_BYTES))
+                lines = fh.read().decode("utf-8", errors="replace").splitlines()
+            if size > TAIL_BYTES:
+                lines = lines[1:]  # the first line of a tail read is cut
+            tail = "\n".join(lines[-TAIL_LINES:])
+        except OSError:
+            pass
+        out.append({"role": info.get("role"), "harness": info.get("harness"), "model": info.get("model"),
+                    "started": info.get("started"), "log": f"runs/{f.stem}.log", "log_size": size,
+                    "tokens": cost.usage.total(info.get("usage")) if info.get("usage") else None, "tail": tail})
+    return out
+
+
+def alert_settings():
+    s = alerts.settings()
+    hook = s["webhook"]
+    # the address is a secret: show only enough of it to recognise it
+    hint = (hook[:24] + "…" + hook[-4:]) if len(hook) > 32 else (hook[:12] + "…" if hook else "")
+    return {"webhook_set": bool(hook), "webhook_hint": hint, "events": s["events"], "event_names": alerts.EVENTS}
 
 
 def live_cost(job, cfg):
@@ -183,6 +224,7 @@ def state():
         "runner": runstate.status(),
         "preflight": Preflight.state()["result"],
         "server_outdated": runstate.code_stamp() != STARTED_CODE,
+        "alerts": alerts.recent(30),
     }
 
 
@@ -280,6 +322,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(HTTPStatus.OK, Preflight.state())
             if url.path == "/api/runner":
                 return self.send(HTTPStatus.OK, {"runner": runstate.status(), "log": log_tail()})
+            if url.path == "/api/alerts":
+                return self.send(HTTPStatus.OK, alert_settings())
             if url.path == "/api/config/history":
                 entries = sorted(paths.HISTORY.glob("*.json"), reverse=True) if paths.HISTORY.exists() else []
                 return self.send(HTTPStatus.OK, {"entries": [
@@ -293,7 +337,7 @@ class Handler(BaseHTTPRequestHandler):
                 if job_id:
                     job = jobs.load(job_id, locked=False)
                     live_cost(job, load_config_raw()[0])
-                    return self.send(HTTPStatus.OK, {"job": job, "files": job_files(job_id)})
+                    return self.send(HTTPStatus.OK, {"job": job, "files": job_files(job_id), "working": working(job_id)})
                 return None
             if len(parts) == 4 and parts[:2] == ["api", "jobs"] and parts[3] == "file":
                 job_id = self.job_id(parts[2])
@@ -332,6 +376,27 @@ class Handler(BaseHTTPRequestHandler):
                 except config.ConfigError as e:
                     return self.send(HTTPStatus.BAD_REQUEST, {"errors": e.errors})
                 return self.send(HTTPStatus.OK, {"config": saved})
+            if url.path == "/api/alerts":
+                events = data.get("events")
+                if not isinstance(events, list) or not all(isinstance(e, str) for e in events):
+                    return self.fail(HTTPStatus.BAD_REQUEST, "events must be a list of event names")
+                hook = data.get("webhook")
+                if hook is not None and not isinstance(hook, str):
+                    return self.fail(HTTPStatus.BAD_REQUEST, "webhook must be text")
+                try:
+                    alerts.save_settings(alerts.settings()["webhook"] if hook is None else hook, events)
+                except ValueError as e:
+                    return self.fail(HTTPStatus.BAD_REQUEST, str(e))
+                return self.send(HTTPStatus.OK, alert_settings())
+            if url.path == "/api/alerts/test":
+                hook = alerts.settings()["webhook"]
+                if not hook:
+                    return self.fail(HTTPStatus.CONFLICT, "no webhook is set")
+                why = alerts.post(hook, "auto-factory · test alert from the dashboard: alerts reach this channel.",
+                                  {"event": "test"})
+                if why:
+                    return self.fail(HTTPStatus.BAD_GATEWAY, f"the webhook didn't take it: {why}")
+                return self.send(HTTPStatus.OK, {"ok": True})
             if url.path == "/api/pause":
                 if data.get("paused"):
                     paths.PAUSE.write_text(f"paused {jobs.now()} from the dashboard\n", encoding="utf-8")

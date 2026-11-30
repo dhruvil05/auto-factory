@@ -282,6 +282,15 @@ details[open]>summary{margin-bottom:8px}
 .costtbl tbody th .mute{display:block;font-weight:400;overflow-wrap:anywhere}
 .costtbl .num{text-align:right;padding-left:10px;white-space:nowrap}
 .livecost{display:flex;align-items:center;gap:8px;font-size:13px;padding:8px 10px;border-radius:8px;background:var(--accent-bg)}
+/* an agent at work: its last lines of output */
+.working{display:flex;flex-direction:column;gap:12px}
+.wcard{background:var(--card);border:1px solid var(--accent);border-radius:12px;box-shadow:var(--shadow);padding:14px 18px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.wcard-h{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:14px}
+.wcard-open{margin-left:auto;font-size:13px}
+.wcard-empty{margin:0}
+.livelog{margin:0;max-height:340px;overflow:auto;background:var(--sunk);border-radius:8px;padding:10px 12px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink2)}
+.alert-events{display:flex;flex-direction:column;gap:8px}
+.alert-events label{font-size:13px}
 .livedot{flex:none;width:8px;height:8px;border-radius:999px;background:var(--accent);animation:livepulse 1.6s ease-in-out infinite}
 @keyframes livepulse{50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){.livedot{animation:none}}
@@ -1184,6 +1193,7 @@ function renderView() {
     v.innerHTML = settingsHTML();
     updateSavebar();
     if (rt.section === 'checks') renderPreflight();
+    if (rt.section === 'general') loadAlertSettings();
   } else {
     v.innerHTML = jobLayoutHTML();
     app.decisionKey = null;
@@ -1428,7 +1438,7 @@ function jobLayoutHTML() {
         '<button type="button" class="linkbtn" data-action="steps-open" data-open="1">Expand all</button>' +
         '<button type="button" class="linkbtn" data-action="steps-open" data-open="0">Collapse all</button></div></div>' +
       '<div id="jd-decision"></div>' +
-      '<section aria-labelledby="h-steps" class="jmain"><div id="jd-steps"></div></section>' +
+      '<section aria-labelledby="h-steps" class="jmain"><div id="jd-working"></div><div id="jd-steps"></div></section>' +
       '<aside class="jside" aria-label="Job details">' +
         '<section aria-labelledby="h-facts" class="card side-card" id="jd-facts"></section>' +
         '<section aria-labelledby="h-cost" class="card side-card" id="jd-cost"></section>' +
@@ -1443,7 +1453,7 @@ function loadJob(id, quiet) {
     app.jobBusy = false;
     if (app.route.name !== 'job' || app.route.id !== id) return;
     if (r.ok && r.data && r.data.job && typeof r.data.job === 'object') {
-      app.job = { job: r.data.job, files: arr(r.data.files), id: id };
+      app.job = { job: r.data.job, files: arr(r.data.files), working: arr(r.data.working), id: id };
       app.jobErr = null;
     } else if (r.status === 404) {
       app.job = null;
@@ -1482,10 +1492,45 @@ function renderJobParts() {
     setHTML($('jd-facts'), factsHTML(j));
     setHTML($('jd-cost'), costHTML(j));
   });
+  renderWorking(arr(data.working));
   hydrateChecks(steps);
   hydrateForHuman(j, data.files);
   hydrateRunner(data.files);
   hydrateRuns(data.files);
+}
+
+/* --- what the agents are doing right now: the last lines of their output, every refresh --- */
+
+function workingHTML(list) {
+  if (!list.length) return '';
+  return '<div class="working">' + list.map(function (w) {
+    w = obj(w);
+    var bits = [w.harness, w.model && w.model !== '(tool default)' ? w.model : '', toMs(w.started) ? fmtDur(Date.now() - toMs(w.started)) : '',
+      num(w.tokens) ? fmtTok(w.tokens) + ' tokens' : ''].filter(Boolean);
+    var lines = str(w.tail).split('\n').filter(function (l, i) { return !(i === 0 && /^\$ /.test(l)); });
+    var body = lines.join('\n').trim();
+    return '<section class="wcard" aria-label="' + esc(agentLabel(w.role) + ' output') + '">' +
+      '<div class="wcard-h"><span class="livedot" aria-hidden="true"></span><strong>' + esc(agentLabel(w.role)) + '</strong><span class="mute">working</span>' +
+      (bits.length ? '<span class="mute small">' + esc(bits.join(' · ')) + '</span>' : '') +
+      '<button type="button" class="linkbtn wcard-open" data-action="open-file" data-path="' + esc(w.log) + '">Full log</button></div>' +
+      (body ? '<pre class="livelog" tabindex="0" data-log="' + esc(w.log) + '" aria-label="Last lines of the agent\'s output">' + esc(body) + '</pre>'
+        : '<p class="small mute wcard-empty">No output yet. Some tools (Claude Code with JSON output) print only when they finish.</p>') +
+      '</section>';
+  }).join('') + '</div>';
+}
+/* keeps each log scrolled to its end, unless you scrolled up to read */
+function renderWorking(list) {
+  var el = $('jd-working');
+  if (!el) return;
+  var keep = {};
+  el.querySelectorAll('pre.livelog').forEach(function (p) {
+    keep[p.getAttribute('data-log')] = { bottom: p.scrollTop + p.clientHeight >= p.scrollHeight - 8, top: p.scrollTop };
+  });
+  setHTML(el, workingHTML(list));
+  el.querySelectorAll('pre.livelog').forEach(function (p) {
+    var k = keep[p.getAttribute('data-log')];
+    p.scrollTop = !k || k.bottom ? p.scrollHeight : k.top;
+  });
 }
 
 /* runs/stopped.md: "STOPPED\nWHEN: <iso>\nLOG: runs/NNN-role.log\n\n<reason>" (older files: "STOPPED\n\n<iso>\n\n<reason>") */
@@ -2962,6 +3007,7 @@ function generalSection() {
     moneyRow('cost_caps_usd.job', 'Cost cap per job', 'A job that reaches it stops and goes to you. Empty = no cap.') +
     moneyRow('cost_caps_usd.run', 'Spend cap per 24 hours', 'No new job starts once jobs started in the last 24 hours reach it. Empty = no cap.'));
   h += pricesGroup();
+  h += '<section class="sgroup wide" aria-labelledby="h-alerts" id="sec-alerts">' + alertsGroupHTML() + '</section>';
   return h;
 }
 
@@ -3003,6 +3049,111 @@ function pricesGroup() {
       '<p class="pempty">No prices yet. Without one, a job shows its tokens but not what they cost.</p>' +
     '</div>', add, 'A row is saved once it has a model, an input and an output price.');
 }
+/* --- alerts: browser notifications (this browser) and a webhook (this machine), saved on their own,
+   outside config.json: a webhook address is a secret and must not be committed --- */
+
+var ALERT_KEY = 'auto-factory-alerts';
+function browserAlertsOn() {
+  var v = null;
+  try { v = window.localStorage.getItem(ALERT_KEY); } catch (e) { /* storage blocked */ }
+  return v === '1' && typeof Notification !== 'undefined' && Notification.permission === 'granted';
+}
+function alertEvents() { return arr(obj(app.alertCfg).events); }
+function alertsGroupHTML() {
+  var c = obj(app.alertCfg), names = obj(c.event_names), on = browserAlertsOn();
+  var support = typeof Notification !== 'undefined';
+  var denied = support && Notification.permission === 'denied';
+  var browser = !support ? '<p class="help">This browser has no notifications.</p>'
+    : on ? '<div class="row wrapflex" style="gap:10px">' + chip('On in this browser', 'pass') +
+        '<button type="button" class="btn btn-sm" data-action="alerts-browser" data-on="0">Turn off</button></div>'
+    : '<div class="row wrapflex" style="gap:10px"><button type="button" class="btn btn-sm btn-primary" data-action="alerts-browser" data-on="1"' + (denied ? ' disabled' : '') + '>Turn on</button>' +
+        (denied ? '<span class="small" style="color:var(--warn-ink)">Blocked for this site: allow notifications in the browser\'s site settings.</span>' : '') + '</div>';
+  var events = !app.alertCfg ? '<p class="help">Loading…</p>' : '<div class="alert-events">' + Object.keys(names).map(function (k) {
+    var id = 'alert-ev-' + k;
+    return '<label class="inline" for="' + id + '"><input type="checkbox" id="' + id + '" data-alert-event="' + esc(k) + '"' + (alertEvents().indexOf(k) >= 0 ? ' checked' : '') + '>' + esc(names[k]) + '</label>';
+  }).join('') + '</div>';
+  var hook = !app.alertCfg ? '' :
+    '<div class="stack" style="gap:8px">' +
+      (c.webhook_set ? '<div class="small">Set: <span class="mono">' + esc(c.webhook_hint) + '</span></div>' : '<div class="small mute">No webhook set.</div>') +
+      '<div class="row wrapflex" style="gap:8px"><input class="field mono" id="alert-hook" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="' +
+        (c.webhook_set ? 'Paste a new address to replace it' : 'https://hooks.slack.com/services/…') + '" aria-label="Webhook address" style="flex:1 1 320px;min-width:0">' +
+      (c.webhook_set ? '<button type="button" class="btn btn-sm" data-action="alerts-test">Send a test</button><button type="button" class="btn btn-sm" data-action="alerts-remove">Remove</button>' : '') + '</div>' +
+    '</div>';
+  return '<div class="sgroup-h"><h2 id="h-alerts">Alerts</h2><button type="button" class="btn btn-sm btn-primary" data-action="alerts-save"' + (app.alertCfg ? '' : ' disabled') + '>Save alerts</button></div>' +
+    '<div class="srow"><div class="srow-l"><div class="lbl">Alert me for</div><span class="help">Both the browser and the webhook use this list.</span></div><div class="srow-c">' + events + '</div></div>' +
+    '<div class="srow"><div class="srow-l"><div class="lbl">Browser notifications</div><span class="help">While this dashboard is open in a tab, even in the background. Each browser turns it on for itself.</span></div><div class="srow-c">' + browser + '</div></div>' +
+    '<div class="srow"><div class="srow-l"><div class="lbl">Webhook</div><span class="help">Slack, Discord, or anything that takes a JSON POST. It also reaches you when the dashboard is closed. Kept on this machine only (factory/jobs/_alerts/), never in config.json.</span></div><div class="srow-c">' + hook + '</div></div>' +
+    '<div class="sgroup-f" id="alerts-msg" role="status"></div>';
+}
+function renderAlertsGroup(msg, kind) {
+  var el = $('sec-alerts');
+  if (!el) return;
+  el.innerHTML = alertsGroupHTML();
+  if (msg) { var m = $('alerts-msg'); m.textContent = msg; m.style.color = kind === 'err' ? 'var(--red)' : ''; }
+}
+function loadAlertSettings() {
+  if (app.fixture) return;
+  api('GET', '/api/alerts').then(function (r) {
+    if (r.ok && r.data) { app.alertCfg = r.data; renderAlertsGroup(); }
+    else renderAlertsGroup(r.status === 404 ? 'Restart serve.py to set alerts (it runs older code).' : errText(r, 'Could not load the alert settings'), 'err');
+  });
+}
+function saveAlerts(webhook) {
+  var events = [];
+  document.querySelectorAll('[data-alert-event]').forEach(function (b) { if (b.checked) events.push(b.getAttribute('data-alert-event')); });
+  var body = { events: events };
+  var typed = $('alert-hook') ? str($('alert-hook').value).trim() : '';
+  if (webhook !== undefined) body.webhook = webhook; else if (typed) body.webhook = typed;
+  api('POST', '/api/alerts', body).then(function (r) {
+    if (r.ok && r.data) { app.alertCfg = r.data; renderAlertsGroup('Alerts saved.'); }
+    else renderAlertsGroup(errText(r, 'Could not save the alerts'), 'err');
+  });
+}
+function alertAction(a, el) {
+  if (a === 'alerts-save') saveAlerts();
+  else if (a === 'alerts-remove') { if (window.confirm('Remove the webhook? Alerts then only show in this browser.')) saveAlerts(''); }
+  else if (a === 'alerts-test') {
+    el.disabled = true;
+    api('POST', '/api/alerts/test', {}).then(function (r) {
+      renderAlertsGroup(r.ok ? 'Test sent: check the channel.' : errText(r, 'The test didn\'t go through'), r.ok ? '' : 'err');
+    });
+  } else if (a === 'alerts-browser') {
+    if (el.getAttribute('data-on') === '1') {
+      Notification.requestPermission().then(function (p) {
+        if (p === 'granted') { try { window.localStorage.setItem(ALERT_KEY, '1'); } catch (e) { /* storage blocked */ } }
+        renderAlertsGroup(p === 'granted' ? 'Browser notifications are on.' : 'The browser didn\'t allow notifications.', p === 'granted' ? '' : 'err');
+      });
+    } else {
+      try { window.localStorage.removeItem(ALERT_KEY); } catch (e) { /* storage blocked */ }
+      renderAlertsGroup('Browser notifications are off.');
+    }
+  }
+}
+/* New alerts since this page loaded: a toast, and a notification when they're on. */
+function checkAlerts() {
+  var list = arr(app.state && app.state.alerts);
+  var newest = list.reduce(function (m, e) { return Math.max(m, num(obj(e).id) || 0); }, 0);
+  if (app.alertSeen === undefined) {  /* first look: what happened before this page opened isn't news */
+    app.alertSeen = newest;
+    if (!app.alertCfg) loadAlertSettings();
+    return;
+  }
+  var fresh = list.filter(function (e) { return (num(obj(e).id) || 0) > app.alertSeen; });
+  app.alertSeen = Math.max(app.alertSeen, newest);
+  if (!fresh.length) return;
+  var wanted = app.alertCfg ? alertEvents() : ['waiting', 'question', 'stopped', 'merged'];
+  fresh.forEach(function (e) {
+    if (e.event === 'webhook-failed') { toast(e.text); return; }
+    if (wanted.indexOf(e.event) < 0) return;
+    toast(e.text);
+    if (!browserAlertsOn()) return;
+    try {
+      var n = new Notification('auto-factory · ' + (projectName() || 'factory'), { body: e.text, tag: 'af-' + e.id });
+      n.onclick = function () { window.focus(); if (e.job) location.hash = '#/jobs/' + encodeURIComponent(e.job); n.close(); };
+    } catch (err) { /* some browsers allow notifications only from a service worker */ }
+  });
+}
+
 function readPrices() {
   var old = obj(app.draft.prices_usd_per_mtok), out = {};
   document.querySelectorAll('#price-rows [data-price-row]').forEach(function (row) {
@@ -3171,6 +3322,7 @@ function onAction(action, el, ev) {
     case 'toggle-theme': toggleTheme(); break;
     case 'show-finished': app.finishedAll = true; renderView(); break;
     case 'set-view': setBoardView(el.getAttribute('data-view')); break;
+    case 'alerts-save': case 'alerts-remove': case 'alerts-test': case 'alerts-browser': alertAction(action, el); break;
     case 'steps-open':
       var want = el.getAttribute('data-open') === '1';
       document.querySelectorAll('#jd-steps details.tl-fold[data-keep]').forEach(function (d) {
@@ -3378,7 +3530,7 @@ function refreshState() {
   return api('GET', '/api/state').then(function (r) {
     app.pollBusy = false;
     if (r.status === 401 || r.status === 403) return;
-    if (r.ok && r.data && typeof r.data === 'object') { app.state = r.data; app.stateErr = null; }
+    if (r.ok && r.data && typeof r.data === 'object') { app.state = r.data; app.stateErr = null; checkAlerts(); }
     else app.stateErr = r.status === 0 ? 'Can\'t reach serve.py. Is it still running?' : errText(r, 'Could not load the factory state');
     afterState();
   });
@@ -3410,7 +3562,12 @@ function afterState() {
 }
 
 function tick() {
-  if (document.hidden || app.authFailed || (!app.token && !app.fixture)) return;
+  if (app.authFailed || (!app.token && !app.fixture)) return;
+  if (document.hidden) {  /* a background tab checks only for alerts, every 15 s */
+    app.hiddenTicks = (app.hiddenTicks || 0) + 1;
+    if (browserAlertsOn() && app.hiddenTicks % 3 === 0) refreshState();
+    return;
+  }
   if (app.route.name === 'settings' && isDirty()) return;
   refreshState();
   if (app.route.name === 'job') loadJob(app.route.id, true);

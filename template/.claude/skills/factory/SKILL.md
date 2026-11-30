@@ -214,6 +214,10 @@ still changes only through the scripts.
   It prints `<id>: feedback-<k>.md, implement round <N>`: the job is in
   implement with a fresh round budget. Check PAUSE, then continue at
   **implement** with that round N and the feedback message naming that k.
+  The user can also comment `/factory <what to change>` on the job's PR (or
+  `/factory reject <why>`): `job.py queue` turns that into the same feedback
+  file, and the row reads `resume … implement feedback on the PR`. Continue at
+  **implement** as above.
 - **Reject** a needs-info or needs-human job, their reason verbatim:
   ```bash
   python factory/bin/job.py reject <n> <<'EOF'

@@ -125,6 +125,17 @@ class RunnerTest(unittest.TestCase):
                 time.sleep(0.3)
             self.assertIsNotNone(seen, "no live usage while the implementer ran")
             self.assertEqual(seen["usage"]["input"], 10000)            # the first turn's running total
+            # the output reaches the log while the agent still works (the dashboard shows its tail)
+            log = self.sb.jobdir("001-slow-change") / seen["log"]
+            self.assertIn("implementer: reading the spec", log.read_text(encoding="utf-8"))
+            self.assertFalse(log.with_suffix(".json").exists())          # still running
+            serve_out = subprocess.run([PY, "-c", "import json,sys; sys.path.insert(0, sys.argv[1]);"
+                                        "import serve; print(json.dumps(serve.working(sys.argv[2])))",
+                                        str(self.sb.repo / "factory" / "bin"), "001-slow-change"], cwd=str(self.sb.repo),
+                                       env=self.sb.env, capture_output=True, text=True, check=True).stdout
+            now = json.loads(serve_out)
+            self.assertEqual([w["role"] for w in now], ["implementer"])
+            self.assertIn("implementer: reading the spec", now[0]["tail"])
             sys_path = str(self.sb.repo / "factory")
             out = subprocess.run([PY, "-c", "import json,sys; sys.path.insert(0, sys.argv[1]);"
                                   "from factorylib import cost; print(json.dumps(cost.runner_summary(sys.argv[2], {})))",

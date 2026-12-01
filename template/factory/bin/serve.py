@@ -27,6 +27,7 @@ from urllib.parse import parse_qs, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from factorylib import alerts, config, cost, jobs, paths  # noqa: E402
+from factorylib import prices as price_list  # noqa: E402
 from factorylib import runner as runstate  # noqa: E402
 from factorylib.files import first_line, summary_bullets  # noqa: E402
 from factorylib.proc import git  # noqa: E402
@@ -324,6 +325,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(HTTPStatus.OK, {"runner": runstate.status(), "log": log_tail()})
             if url.path == "/api/alerts":
                 return self.send(HTTPStatus.OK, alert_settings())
+            if url.path in ("/api/prices/search", "/api/prices/lookup"):
+                # Public price lists, downloaded only when asked and then kept for a day.
+                q = parse_qs(url.query)
+                refresh = (q.get("refresh") or ["0"])[0] == "1"
+                if url.path.endswith("search"):
+                    text = (q.get("q") or [""])[0].strip()[:200]
+                    if not text:
+                        return self.fail(HTTPStatus.BAD_REQUEST, "type a model name to search for")
+                    found, lists, errors = price_list.search(text, refresh=refresh)
+                    return self.send(HTTPStatus.OK, {"results": [{**e, "price": price_list.as_price(e)} for e in found],
+                                                     "lists": lists, "errors": errors})
+                entry = price_list.lookup((q.get("source") or [""])[0], refresh=refresh)
+                return self.send(HTTPStatus.OK, {"entry": entry, "price": price_list.as_price(entry) if entry else None})
             if url.path == "/api/config/history":
                 entries = sorted(paths.HISTORY.glob("*.json"), reverse=True) if paths.HISTORY.exists() else []
                 return self.send(HTTPStatus.OK, {"entries": [

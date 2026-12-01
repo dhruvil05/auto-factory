@@ -93,6 +93,47 @@ def codex_usage(path):
             "cache_write": n("cache_write_input_tokens"), "output": n("output_tokens"), "model": model}
 
 
+SLOT_MINUTES = 15
+
+
+def slot_of(iso):
+    """The 15-minute UTC slot an ISO time falls in: "2026-12-01T13:15"."""
+    m = re.match(r"(\d{4}-\d\d-\d\dT\d\d):(\d\d)", str(iso or ""))
+    if not m:
+        return None
+    return f"{m.group(1)}:{int(m.group(2)) // SLOT_MINUTES * SLOT_MINUTES:02d}"
+
+
+def codex_timeline(path):
+    """A run's tokens by 15-minute slot, from the running totals in its session file, so a price
+    that changes by the hour applies to the turns that happened then. {slot: usage} or None.
+    Reads the file once, at the end of the run."""
+    slots, last = {}, {"input": 0, "cached": 0, "cache_write": 0, "output": 0}
+    keys = {"input": "input_tokens", "cached": "cached_input_tokens", "cache_write": "cache_write_input_tokens",
+            "output": "output_tokens"}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if '"token_count"' not in line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                total = ((entry.get("payload") or {}).get("info") or {}).get("total_token_usage")
+                slot = slot_of(entry.get("timestamp"))
+                if not isinstance(total, dict) or not slot:
+                    continue
+                now = {k: total.get(v) if isinstance(total.get(v), int) else 0 for k, v in keys.items()}
+                bucket = slots.setdefault(slot, {k: 0 for k in keys})
+                for k in keys:
+                    bucket[k] += max(0, now[k] - last[k])
+                last = now
+    except OSError:
+        return None
+    return slots or None
+
+
 def claude_usage(out):
     """Usage from Claude Code's JSON result line, or None."""
     for line in reversed(out.strip().splitlines()):

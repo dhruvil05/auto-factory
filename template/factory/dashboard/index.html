@@ -263,6 +263,17 @@ details[open]>summary{margin-bottom:8px}
 .plbl{display:none;font-size:12px;font-weight:600;color:var(--mute)}
 .pmoney{display:flex;align-items:center;gap:6px;min-width:0}
 .phint{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pmodel-in{display:flex;gap:6px;min-width:0}
+.pmodel-in .field{flex:1 1 auto}
+.pmeta{grid-column:1 / -1;margin-top:-2px;line-height:17px;overflow-wrap:anywhere}
+.pmeta .peak{color:var(--warn-ink);font-weight:600}
+.pflist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;max-height:min(52vh,480px);overflow:auto;border:1px solid var(--line);border-radius:10px}
+.pfrow{display:flex;align-items:center;gap:12px;padding:10px 12px;border-top:1px solid var(--line2)}
+.pfrow:first-child{border-top:0}
+.pfmain{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:3px}
+.pfid{overflow-wrap:anywhere;font-size:13px}
+.pfind-q{display:flex;flex-direction:column;gap:6px}
+.costhow{color:var(--ink2)}
 @container (max-width:620px){
   .prow{grid-template-columns:repeat(3,minmax(0,1fr)) 36px;padding:14px 16px}
   .prow.head{display:none}
@@ -920,10 +931,18 @@ function fmtTok(n) {
   if (n < 1e6) return (n / 1e3).toFixed(n < 1e4 ? 1 : 0) + 'K';
   return (n / 1e6).toFixed(n < 1e8 ? 2 : 1) + 'M';
 }
+var SOURCE_TEXT = {
+  reported: 'Reported by the agent tool',
+  estimated: 'Estimated from the tokens and your prices',
+  mixed: 'Partly reported by the tool, partly estimated from your prices'
+};
+/* Three decimals under a dollar ($0.110), so small gaps aren't hidden or blown up by rounding to cents. */
 function fmtCost(v) {
   v = num(v);
   if (v === null) return '—';
-  return v > 0 && v < 0.01 ? '<$0.01' : '$' + v.toFixed(2);
+  if (v === 0) return '$0.00';
+  if (v < 0.001) return '<$0.001';
+  return '$' + v.toFixed(v < 1 ? 3 : 2);
 }
 /* "$0.21 · 1.66M tokens": the cost when a price is known, the tokens when the tool reported them */
 function costLine(j) {
@@ -2182,7 +2201,7 @@ function costHTML(j) {
   var unpriced = arr(c.unpriced), usd = num(c.exact_usd) !== null ? num(c.exact_usd) : num(c.usd);
   var noPrice = unpriced.length > 0 && !usd;
   var h = '<div class="cost-total"><h2 id="h-cost">Cost</h2><b class="mono"' + (noPrice ? ' title="No price set for ' + esc(unpriced.join(', ')) + '"' : '') + '>' +
-    (noPrice ? '—' : fmtCost(usd !== null ? usd : 0)) + '</b></div>';
+    (noPrice ? '—' : ((num(c.estimated_usd) && !num(c.reported_usd)) ? '≈' : '') + fmtCost(usd !== null ? usd : 0)) + '</b></div>';
   arr(c.live).forEach(function (r) {
     r = obj(r);
     h += '<div class="livecost" role="status"><span class="livedot" aria-hidden="true"></span><span><b>' + esc(agentLabel(r.role)) + '</b> working' +
@@ -2207,7 +2226,8 @@ function costHTML(j) {
         return '<tr><th scope="row">' + esc(agentLabel(k)) + (m ? '<span class="mute small">' + esc(m) + '</span>' : '') + '</th>' +
           '<td class="num mono">' + esc(num(a.runs) !== null ? String(a.runs) : '—') + '</td>' +
           '<td class="num mono"' + (num(a.tokens) ? ' title="' + esc(a.tokens.toLocaleString()) + '"' : '') + '>' + esc(num(a.tokens) ? fmtTok(a.tokens) + (a.exact === false ? '*' : '') : '—') + '</td>' +
-          '<td class="num mono">' + esc(a.priced === false && !a.usd ? '—' : fmtCost(cost)) + '</td></tr>';
+          '<td class="num mono"' + (a.source ? ' title="' + esc(SOURCE_TEXT[a.source] || '') + '"' : '') + '>' +
+            esc(a.priced === false && !a.usd ? '—' : (a.source === 'estimated' ? '≈' : '') + fmtCost(cost)) + '</td></tr>';
       }).join('') + '</tbody></table>';
     if (inexact) h += '<div class="small mute">* Older run: the tool\'s count left out cached input, so it is lower than the real usage.</div>';
   }
@@ -2217,7 +2237,11 @@ function costHTML(j) {
   } else if (c.partial) {
     h += '<div class="small" style="color:var(--warn-ink)">Partial: some runs didn\'t report their usage, so the cost is a lower bound.</div>';
   }
-  h += '<div class="small mute">Counted from what the agent tool reports' + (arr(c.live).length ? ', updated every few seconds' : '') + '. API-equivalent price, not your bill.</div>';
+  var rep = num(c.reported_usd) || 0, est = num(c.estimated_usd) || 0;
+  var how = rep && est ? fmtCost(rep) + ' reported by the agent tool, ≈' + fmtCost(est) + ' estimated from your prices'
+    : rep ? 'Reported by the agent tool' : est ? '≈ Estimated: the tool reports tokens, priced with Settings → Prices (by the hour when a price has peak hours)' : '';
+  if (how) h += '<div class="small costhow">' + esc(how) + '.</div>';
+  h += '<div class="small mute">Tokens as the agent tool reports them' + (arr(c.live).length ? ', updated every few seconds' : '') + '. API-equivalent price, not your bill.</div>';
   return h;
 }
 
@@ -2956,6 +2980,9 @@ function harnessCard(name, hc, used) {
     '<div class="stack" style="gap:6px"><label class="lbl" for="' + fieldId(p + 'output') + '">Output</label>' +
     selectHTML(fieldId(p + 'output'), p + 'output', hc.output, [{ v: 'text', t: 'text' }, { v: 'claude-json', t: 'claude-json (records cost)' }]) + '</div>' +
     '<div class="stack" style="gap:6px"><label class="lbl" for="' + fieldId(p + 'model_flag') + '">Model flag</label>' + inputCtl(p + 'model_flag', { mono: true, placeholder: '--model {MODEL}' }) + '</div>' +
+    '<div class="stack" style="gap:6px"><label class="lbl" for="' + fieldId(p + 'cost_pattern') + '">Reported cost</label>' +
+      inputCtl(p + 'cost_pattern', { mono: true, type: 'opt', placeholder: 'e.g. Cost: \\$([0-9.]+)' }) +
+      '<span class="help">For a tool that prints what a run cost: a pattern whose one ( ) group is the amount in USD. That amount is used instead of an estimate from Prices. Leave empty otherwise.</span></div>' +
     '<div>' + (used
       ? '<button type="button" class="btn btn-sm" disabled title="In use: pick another tool for every agent that uses it first" aria-label="Remove ' + esc(name) + ' (in use, cannot be removed)">Remove tool</button>'
       : '<button type="button" class="btn btn-sm btn-danger" id="rmh-' + idSafe(name) + '" data-action="remove-harness" data-name="' + esc(name) + '" aria-label="Remove agent tool ' + esc(name) + '">Remove tool</button>') + '</div>' +
@@ -3019,6 +3046,41 @@ function seenUnpriced() {
   var have = obj(app.draft && app.draft.prices_usd_per_mtok);
   return uniq(out).filter(function (m) { return m && !have[m]; });
 }
+var DAY_NAMES = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
+function daysText(days) {
+  var d = arr(days).join(',');
+  if (!d || d === 'mon,tue,wed,thu,fri,sat,sun') return 'every day';
+  if (d === 'mon,tue,wed,thu,fri') return 'Mon–Fri';
+  if (d === 'sat,sun') return 'Sat–Sun';
+  return arr(days).map(function (x) { return DAY_NAMES[x] || x; }).join(', ');
+}
+function money3(v) { v = num(v); return v === null ? '—' : '$' + String(+v.toPrecision(6)); }
+function priceTriple(p) {
+  p = obj(p);
+  return money3(p.input) + ' in · ' + (p.cache_read !== undefined ? money3(p.cache_read) : 'as input') + ' cached · ' + money3(p.output) + ' out';
+}
+/* "Mon–Fri 01:00–04:00, 06:00–10:00 UTC: $0.3 in · …" — windows with the same price together */
+function scheduleText(p) {
+  var groups = {}, order = [];
+  arr(obj(p).schedule).forEach(function (w) {
+    var price = priceTriple(Object.assign({}, obj(p), w)), days = daysText(w.days), key = price + '|' + days;
+    if (!groups[key]) { groups[key] = { days: days, price: price, times: [] }; order.push(key); }
+    groups[key].times.push(w.from + '–' + w.to);
+  });
+  return order.map(function (k) { var g = groups[k]; return g.days + ' ' + g.times.join(', ') + ' UTC: ' + g.price; }).join('; ');
+}
+function priceMetaHTML(p) {
+  p = obj(p);
+  var bits = [];
+  if (p.source) {
+    var src = str(p.source), list = src.split(':')[0];
+    bits.push('From ' + (list === 'openrouter' ? 'OpenRouter' : list === 'litellm' ? 'LiteLLM' : esc(list)) + ': <span class="mono">' + esc(src.slice(list.length + 1)) + '</span>' + (p.updated ? ' · updated ' + esc(p.updated) : ''));
+  } else if (num(p.input) !== null) {
+    bits.push('Your own price');
+  }
+  if (arr(p.schedule).length) bits.push('<span class="peak">Other prices at set hours:</span> ' + esc(scheduleText(p)));
+  return bits.length ? '<div class="pmeta small mute">' + bits.join(' · ') + '</div>' : '';
+}
 function priceRowHTML(model, p) {
   p = obj(p);
   var who = model || 'the new model';
@@ -3029,10 +3091,12 @@ function priceRowHTML(model, p) {
       '" placeholder="' + ph + '" aria-label="' + esc(label + ' price for ' + who + ', USD per million tokens') + '"></span></label>';
   }
   return '<div class="prow" data-price-row="1" role="listitem">' +
-    '<label class="pcell pmodel"><span class="plbl">Model</span><input class="field mono" type="text" data-price="model" value="' + esc(model) +
-      '" placeholder="e.g. deepseek-flash" spellcheck="false" autocomplete="off" aria-label="Model name"></label>' +
+    '<div class="pcell pmodel"><span class="plbl">Model</span><span class="pmodel-in"><input class="field mono" type="text" data-price="model" value="' + esc(model) +
+      '" placeholder="e.g. deepseek-flash" spellcheck="false" autocomplete="off" aria-label="Model name">' +
+      '<button type="button" class="btn btn-sm" data-action="price-find" title="Search the public price lists for this model" aria-label="Find the price for ' + esc(who) + '">Find</button></span></div>' +
     cell('input', 'Input', '0.00') + cell('cache_read', 'Cached input', 'as input') + cell('output', 'Output', '0.00') +
-    '<button type="button" class="icon-btn prm" data-action="remove-price" aria-label="Remove the price for ' + esc(who) + '">✕</button></div>';
+    '<button type="button" class="icon-btn prm" data-action="remove-price" aria-label="Remove the price for ' + esc(who) + '">✕</button>' +
+    priceMetaHTML(p) + '</div>';
 }
 function pricesGroup() {
   var prices = obj(app.draft.prices_usd_per_mtok), names = Object.keys(prices);
@@ -3040,14 +3104,100 @@ function pricesGroup() {
   var hint = seen.length ? '<div class="phint"><span class="small mute">Used on jobs without a price:</span>' + seen.map(function (m) {
     return '<button type="button" class="btn btn-sm" data-action="add-price" data-model="' + esc(m) + '"><span aria-hidden="true">+</span> <span class="mono">' + esc(m) + '</span></button>';
   }).join('') + '</div>' : '';
-  var add = '<button type="button" class="btn btn-sm btn-primary" id="btn-add-price" data-action="add-price">+ Add price</button>';
+  var linked = names.filter(function (n) { return obj(prices[n]).source; }).length;
+  var acts = '<div class="row" style="gap:8px">' + (linked ? '<button type="button" class="btn btn-sm" id="btn-refresh-prices" data-action="prices-refresh" title="Read the newest prices from the lists they came from">Refresh prices</button>' : '') +
+    '<button type="button" class="btn btn-sm btn-primary" id="btn-add-price" data-action="add-price">+ Add price</button></div>';
   return group('h-prices', 'Prices <span class="count">' + names.length + '</span>',
-    '<div class="srow single"><p class="help">USD per <b>million</b> tokens, from your provider\'s price page. The job page works out each agent\'s cost from the tokens the tool reports; leave Cached input empty when your provider has no cache discount. Claude Code reports its own cost, so its models need no price. Use the model name the job page shows.</p>' + hint + '</div>' +
+    '<div class="srow single"><p class="help">USD per <b>million</b> tokens. <b>Find</b> searches two public price lists (OpenRouter and LiteLLM: thousands of models from every major provider) and fills a row in, with the hours when a model costs more. Pick the entry whose prices match your provider\'s price page: the same model costs different amounts at different providers. Jobs are priced turn by turn, at the price of that hour. Claude Code reports its own cost, so its models need no price. Use the model name the job page shows.</p>' + hint + '</div>' +
     '<div class="prices">' +
       '<div class="prow head" aria-hidden="true"><span>Model</span><span>Input</span><span>Cached input</span><span>Output</span><span></span></div>' +
       '<div id="price-rows" role="list" aria-label="Prices per model">' + names.map(function (n) { return priceRowHTML(n, prices[n]); }).join('') + '</div>' +
       '<p class="pempty">No prices yet. Without one, a job shows its tokens but not what they cost.</p>' +
-    '</div>', add, 'A row is saved once it has a model, an input and an output price.');
+    '</div>', acts, 'A row is saved once it has a model, an input and an output price. Editing a number makes it your own price, which Refresh leaves alone.');
+}
+
+/* --- Find: search the public price lists (serve.py downloads them when asked and keeps them a day) --- */
+function openPriceFinder(model) {
+  app.priceFind = { model: model || '', results: [], timer: null };
+  openModal('Find a price', '<div class="stack pfind" style="gap:12px">' +
+    '<div class="pfind-q"><label class="lbl" for="pf-q">Model to look up</label><input id="pf-q" class="field mono" type="search" value="' + esc(model) + '" placeholder="e.g. deepseek-flash, gpt-5, claude-sonnet" autocomplete="off" spellcheck="false"></div>' +
+    '<div class="pfind-q"><label class="lbl" for="pf-model">Save it as the price for</label><input id="pf-model" class="field mono" type="text" value="' + esc(model) + '" placeholder="the model name the job page shows" autocomplete="off" spellcheck="false"></div>' +
+    '<p class="help" style="margin:0">Prices are USD per million tokens. Compare with your provider\'s price page and pick the matching entry.</p>' +
+    '<div id="pf-results" aria-live="polite"></div></div>');
+  var q = $('pf-q');
+  q.addEventListener('input', function () {
+    clearTimeout(app.priceFind.timer);
+    app.priceFind.timer = setTimeout(function () { runPriceSearch(false); }, 350);
+  });
+  q.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); runPriceSearch(false); } });
+  q.focus();
+  if (model) runPriceSearch(false);
+}
+function runPriceSearch(refresh) {
+  var q = str($('pf-q') && $('pf-q').value).trim(), box = $('pf-results');
+  if (!box) return;
+  if (!q) { box.innerHTML = ''; return; }
+  box.innerHTML = '<p class="mute small" role="status">Searching… The first search downloads the lists, which takes a few seconds.</p>';
+  var asked = q;
+  api('GET', '/api/prices/search?q=' + encodeURIComponent(q) + (refresh ? '&refresh=1' : '')).then(function (r) {
+    if (!$('pf-results') || str($('pf-q').value).trim() !== asked) return;
+    if (r.status === 404) { box.innerHTML = '<p class="msg err">Restart serve.py to use Find (it runs older code).</p>'; return; }
+    if (!r.ok || !r.data) { box.innerHTML = '<p class="msg err">' + esc(errText(r, 'Could not search the price lists')) + '</p>'; return; }
+    var res = arr(r.data.results), lists = obj(r.data.lists);
+    app.priceFind.results = res;
+    var foot = '<p class="small mute" style="margin:0">Lists from ' + Object.keys(lists).map(function (k) {
+      return (k === 'openrouter' ? 'OpenRouter' : 'LiteLLM') + (lists[k] ? ' (' + esc(fmtWhen(lists[k])) + ')' : ' (not loaded)');
+    }).join(' and ') + '. <button type="button" class="linkbtn" data-action="price-reload">Download fresh copies</button></p>' +
+      arr(r.data.errors).map(function (e) { return '<p class="small" style="color:var(--warn-ink);margin:0">Couldn\'t read ' + esc(e) + '</p>'; }).join('');
+    if (!res.length) { box.innerHTML = '<p class="mute">Nothing matches "' + esc(q) + '". Try fewer words, or the provider\'s name for it.</p>' + foot; return; }
+    box.innerHTML = '<ul class="pflist">' + res.map(function (e, i) {
+      return '<li class="pfrow"><div class="pfmain"><div class="row wrapflex" style="gap:6px 8px"><span class="mono pfid">' + esc(e.id) + '</span>' +
+        chip(e.list === 'openrouter' ? 'OpenRouter' : 'LiteLLM', 'pend', 'sm') + (e.provider && e.list !== 'openrouter' ? '<span class="small mute">' + esc(e.provider) + '</span>' : '') +
+        (arr(e.schedule).length ? chip('peak hours', 'warn', 'sm') : '') + '</div>' +
+        '<div class="small">' + esc(priceTriple(e)) + '</div>' +
+        (arr(e.schedule).length ? '<div class="small mute">' + esc(scheduleText(e)) + '</div>' : '') +
+        '</div><button type="button" class="btn btn-sm" data-action="price-use" data-i="' + i + '">Use</button></li>';
+    }).join('') + '</ul>' + foot;
+  });
+}
+function usePrice(i) {
+  var e = obj(arr(obj(app.priceFind).results)[i]);
+  var name = str($('pf-model') && $('pf-model').value).trim() || str(obj(app.priceFind).model).trim();
+  if (!e.price) return;
+  if (!name) { var f = $('pf-model'); f.setAttribute('aria-invalid', 'true'); f.focus(); return; }
+  app.draft.prices_usd_per_mtok = obj(app.draft.prices_usd_per_mtok);
+  app.draft.prices_usd_per_mtok[name] = clone(e.price);
+  closeModal();
+  rerenderSection();
+  afterEdit();
+  toast('Price for ' + name + ' filled in from ' + e.id + '. Press Save settings to keep it.');
+}
+function refreshPrices(btn) {
+  var prices = obj(app.draft.prices_usd_per_mtok);
+  var names = Object.keys(prices).filter(function (n) { return obj(prices[n]).source; });
+  if (!names.length) return;
+  if (btn) { btn.disabled = true; btn.textContent = 'Refreshing…'; }
+  var changed = 0, missing = [], first = true;
+  var chain = Promise.resolve();
+  names.forEach(function (n) {
+    chain = chain.then(function () {
+      var url = '/api/prices/lookup?source=' + encodeURIComponent(prices[n].source) + (first ? '&refresh=1' : '');
+      first = false;
+      return api('GET', url).then(function (r) {
+        var p = r.ok && r.data && r.data.price;
+        if (!p) { missing.push(n); return; }
+        var was = Object.assign({}, prices[n], { updated: '' }), now = Object.assign({}, p, { updated: '' });
+        if (JSON.stringify(now) !== JSON.stringify(was)) changed++;
+        app.draft.prices_usd_per_mtok[n] = p;
+      });
+    });
+  });
+  chain.then(function () {
+    rerenderSection();
+    afterEdit();
+    toast((changed ? changed + ' price' + (changed > 1 ? 's' : '') + ' changed: press Save settings to keep them.' : 'Prices are up to date.') +
+      (missing.length ? ' Not in the lists any more: ' + missing.join(', ') + '.' : ''));
+  });
 }
 /* --- alerts: browser notifications (this browser) and a webhook (this machine), saved on their own,
    outside config.json: a webhook address is a secret and must not be committed --- */
@@ -3170,6 +3320,13 @@ function readPrices() {
       if (v === null) delete p[k]; else p[k] = v;
     });
     if (num(p.input) === null || num(p.output) === null) return;  /* saved once input and output are both set */
+    var was = obj(old[model]);
+    if (was.source && ['input', 'cache_read', 'output'].some(function (k) { return was[k] !== p[k]; })) {
+      /* edited by hand: now the user's own flat price, no longer tied to a list or its hours */
+      delete p.source; delete p.updated; delete p.schedule;
+      var meta = row.querySelector('.pmeta');
+      if (meta) meta.innerHTML = 'Your own price';
+    }
     out[model] = p;
   });
   app.draft.prices_usd_per_mtok = out;
@@ -3323,6 +3480,13 @@ function onAction(action, el, ev) {
     case 'show-finished': app.finishedAll = true; renderView(); break;
     case 'set-view': setBoardView(el.getAttribute('data-view')); break;
     case 'alerts-save': case 'alerts-remove': case 'alerts-test': case 'alerts-browser': alertAction(action, el); break;
+    case 'price-find':
+      var frow = el.closest('[data-price-row]'), fm = frow && frow.querySelector('[data-price="model"]');
+      openPriceFinder(fm ? str(fm.value).trim() : '');
+      break;
+    case 'price-use': usePrice(i); break;
+    case 'price-reload': runPriceSearch(true); break;
+    case 'prices-refresh': refreshPrices(el); break;
     case 'steps-open':
       var want = el.getAttribute('data-open') === '1';
       document.querySelectorAll('#jd-steps details.tl-fold[data-keep]').forEach(function (d) {

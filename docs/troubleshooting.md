@@ -28,7 +28,8 @@ repository the factory is installed in.
 | API calls fail with `missing or wrong token` | The page was opened without the token, or `serve.py` restarted and made a new one | Open the exact link `serve.py` printed most recently |
 | A bar asks you to restart `serve.py` | The factory was upgraded while `serve.py` ran the old code | Press Ctrl+C, run `python factory/bin/serve.py` again, and open the new link |
 | Saving settings returns a conflict | A job is in the gate or merging | Try again in a moment |
-| No cost shown for a model | The tool reports tokens only (Codex) | Add the model's price under **Settings → General → Prices** |
+| No cost shown for a model | The tool reports tokens only (Codex) | Under **Settings → General → Prices**, press **Find** for the model, or type its price |
+| The cost differs a little from the provider's dashboard | A price differs from what the provider charges (peak hours, or the wrong entry picked), or the provider rounds to whole cents | Check the row against the provider's price page; with **Find**, pick the entry with matching prices and peak hours; compare with the provider's exported usage, which has more decimals |
 
 ## Runner and agents
 

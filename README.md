@@ -56,10 +56,12 @@ Requires Python 3.10+, Git, a logged-in `gh`, and an agent CLI.
 
 ```bash
 # 1. Install into your repository with a starter profile
+#    (add --local to keep the factory out of git on this machine)
 python install.py "/path/to/your-repo" --profile web-app
 
 # 2. In your repository: fill in the [bracketed] parts of AGENTS.md,
-#    create the labels the installer printed, then commit and push.
+#    create the labels the installer printed, then commit and push
+#    (nothing to commit with --local).
 
 # 3. Open the dashboard, set your check steps and press "Test on main"
 python factory/bin/serve.py

@@ -256,11 +256,21 @@ archive <job>            zip a terminal job into factory/archive/
 - `login_path`: optional dev-only login URL template, e.g. `/dev-login?as={ROLE}`.
   When empty, `shot.py` signs in with `factory/seed-users.json`.
 - `prices_usd_per_mtok`: `{"<model id>": {"input", "output", "cache_read"?,
-  "cache_write_5m"?, "cache_write_1h"?}}`, USD per million tokens. `input` and
-  `output` are required; a cache price left out costs the same as input. The
-  model id is the one the tool really used (shown on the job page), matched
-  exactly or as a prefix. Edited in Settings, General, Prices. A model without
-  a price shows its tokens but no cost.
+  "cache_write_5m"?, "cache_write_1h"?, "source"?, "updated"?, "schedule"?}}`,
+  USD per million tokens. `input` and `output` are required; a cache price left
+  out costs the same as input. The model id is the one the tool really used
+  (shown on the job page), matched exactly or as a prefix. Edited in Settings,
+  General, Prices. A model without a price shows its tokens but no cost.
+  - `source`: `openrouter:<id>` or `litellm:<id>`, the list entry it came from.
+  - `updated`: `YYYY-MM-DD`.
+  - `schedule`: `[{"days": ["mon", …], "from": "01:00", "to": "04:00", "input"?,
+    "output"?, "cache_read"?}]`, in UTC. `to` may be `24:00`, and a window may
+    wrap past midnight. The first window that holds a time gives the price, and
+    fields it leaves out keep the base price.
+  - `factorylib/prices.py` reads the lists (OpenRouter
+    `https://openrouter.ai/api/v1/models`, LiteLLM
+    `model_prices_and_context_window.json`) only when asked, and keeps them a
+    day in `factory/jobs/_prices/`.
 - Locked: `factory/*` and `.claude/*` can't be removed from `protected_paths`.
 
 ## Project profile (makes the agents fit any project)
@@ -498,8 +508,17 @@ Job cost (`job.json` `cost`, recomputed by `serve.py` on each refresh):
  "unpriced": []}
 ```
 
-- A run's cost is `cost_usd` when the tool reports one; otherwise it is worked
-  out from `usage` and the model's price.
+- A run's cost is `cost_usd` when the tool reports one (Claude Code's JSON, or
+  the harness's `cost_pattern`: a regex whose one group is the USD amount; the
+  last match counts). Otherwise it is estimated from `usage` and the model's
+  price.
+- An estimate uses the record's `usage_by_time` when present: Codex turns'
+  tokens by 15-minute UTC slot (`{"2026-12-01T13:15": {input, cached,
+  cache_write, output}}`), each slot priced at the price in force then.
+  Otherwise the whole run is priced at its start time; a live run at the
+  current time. Older records get `usage_by_time` once, from their session.
+- `reported_usd` and `estimated_usd` split `exact_usd`; each agent has
+  `reported`, `estimated` and `source` (`reported`, `estimated` or `mixed`).
 - `partial` means a finished run has neither.
 - `exact: false` means some runs only had a token count that leaves out cached
   input.
@@ -529,6 +548,8 @@ POST /api/runner                    {action: start|stop|stop-now} → {runner, m
 GET  /api/alerts                    {webhook_set, webhook_hint, events, event_names}   (never the full webhook)
 POST /api/alerts                    {events, webhook?} → the same | 400 {error}   (no webhook: keep it; "": remove it)
 POST /api/alerts/test               {} → {ok} | 409 (no webhook) | 502 {error}
+GET  /api/prices/search?q=<model>[&refresh=1]   {results: [list entry + price], lists: {openrouter, litellm: fetched at}, errors}
+GET  /api/prices/lookup?source=<list>:<id>[&refresh=1]   {entry, price} (null when the list no longer has it)
 ```
 
 `working.tail` holds the last 80 lines, at most 48 KB, of a running agent's log.

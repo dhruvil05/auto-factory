@@ -51,6 +51,35 @@ The installer:
 Available profiles: `backoffice`, `web-app`, `api-service`, `library`,
 `mobile-app`, `data-pipeline`, `blank`. See [profiles/README.md](../profiles/README.md).
 
+### Shared or local: should the factory's files be in git?
+
+Tracking them is not required. The scripts and agents run from your project
+folder, and each job starts from a clean copy of your base branch that only
+needs your app's code. Choose how you install:
+
+| | Shared (default) | Local (`--local`) |
+|---|---|---|
+| The factory's files | committed, so everyone who clones gets them | kept out of git on this machine only |
+| Where they are ignored | runtime folders in `.gitignore` | everything in `.git/info/exclude`, which is never committed |
+| Settings (`config.json`) | shared, with history in git | this machine's own |
+| Other machines | ready after a pull | each runs `install.py --local` and sets up its own |
+| Best for | a team, several machines | one person on one machine |
+
+```bash
+python install.py "/path/to/your-repo" --local --profile web-app
+```
+
+- **What it changes:** a local install leaves `.gitignore` alone, and git sees
+  no new files. `AGENTS.md` and `CLAUDE.md` are excluded too when the install
+  created them. When they already exist and are tracked, their new lines show
+  as a change: commit them, or leave them uncommitted.
+- **Upgrades:** `--upgrade` stays local by itself.
+- **Factory already committed:** an exclude can't hide files git already
+  tracks. The installer says so and prints the `git rm -r --cached …` that
+  stops tracking them; the files stay on disk.
+- **Going back to shared:** delete the `auto-factory` block from
+  `.git/info/exclude` and run `install.py --upgrade`.
+
 ## 3. Tailor the project profile
 
 Open `AGENTS.md` and replace every `[bracketed]` part of the Factory profile:
@@ -70,7 +99,8 @@ gh label create factory:needs-human --color D93F0B --description "The factory ne
 ## 5. Commit and push
 
 Commit the installed files and push them to the base branch. Jobs branch from
-`origin/<base_branch>`.
+`origin/<base_branch>`. With `--local` there is nothing to commit; skip this
+step.
 
 ## 6. Set the check steps
 

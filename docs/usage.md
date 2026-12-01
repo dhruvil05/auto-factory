@@ -107,6 +107,15 @@ The **Cost** card shows input, cached share and output tokens, plus runs, tokens
 and cost per agent. Below the steps are the job's files, the runner's records of
 each agent run, and the images from the issue.
 
+The card shows costs to three decimals ($0.110), and says where each one comes
+from:
+- **Reported by the agent tool:** what the tool says the run cost (Claude Code,
+  or a tool with a reported-cost pattern).
+- **≈ Estimated:** the tool's exact token counts priced with
+  [Settings → Prices](configuration.md#prices), turn by turn at the price of
+  that hour. The estimate is as exact as the prices you set. Your provider's
+  own dashboard may round to whole cents.
+
 While an agent runs, a **Working now** card shows who is working, with which
 tool and model, for how long, its tokens so far and the last lines of its
 output, updated every 5 seconds. **Full log** opens all of it. Claude Code with

@@ -6,6 +6,7 @@ import re
 from datetime import datetime, timezone
 
 from . import paths
+from . import prices as prices_mod
 from .files import atomic_write
 
 MODELS = ("fable", "opus", "sonnet", "haiku")
@@ -283,6 +284,12 @@ def validate(cfg):
                 e.append(f"prices_usd_per_mtok.{model} needs input and output as numbers (USD per million tokens)")
             elif any(k in p and not price_ok(p[k]) for k in ("cache_read", "cache_write_5m", "cache_write_1h")):
                 e.append(f"prices_usd_per_mtok.{model}: cache prices must be numbers (or left out: the input price)")
+            if isinstance(p, dict):
+                for k in ("source", "updated"):
+                    if k in p and not isinstance(p[k], str):
+                        e.append(f"prices_usd_per_mtok.{model}.{k} must be text")
+                if "schedule" in p:
+                    e += prices_mod.check_schedule(f"prices_usd_per_mtok.{model}", p["schedule"])
     _validate_runner(e, cfg.get("runner"))
     return e
 
@@ -325,6 +332,15 @@ def _validate_runner(e, runner):
             e.append(f"{where}.models must map {', '.join(MODELS)} to model names")
         if h.get("usage", "auto") not in ("auto", "codex", "none"):
             e.append(f"{where}.usage must be auto, codex or none")
+        pattern = h.get("cost_pattern")
+        if pattern not in (None, ""):
+            try:
+                groups = re.compile(pattern).groups if isinstance(pattern, str) else -1
+            except re.error as err:
+                groups = f"isn't a valid pattern ({err})"
+            if groups != 1:
+                e.append(f"{where}.cost_pattern " + (groups if isinstance(groups, str)
+                                                     else "must have exactly one ( ) group: the amount in USD"))
         if not isinstance(h.get("verified", False), bool):
             e.append(f"{where}.verified must be true or false")
     if runner.get("harness") not in hs:

@@ -15,7 +15,7 @@ PASS_CMD = f'"{PY}" -c "import pathlib,sys; sys.exit(1 if pathlib.Path(\'FAIL\')
 
 
 class Sandbox:
-    def __init__(self, checks=None, **config_overrides):
+    def __init__(self, checks=None, local=False, **config_overrides):
         self.tmp = Path(tempfile.mkdtemp(prefix="af-test-"))
         self.origin = self.tmp / "origin.git"
         self.repo = self.tmp / "proj app"  # a space, like real Windows paths
@@ -37,14 +37,14 @@ class Sandbox:
         self.git(self.repo, "add", "README.md", "app.txt")
         self.git(self.repo, "commit", "-m", "start")
         self.git(self.repo, "push", "-u", "origin", "main")
-        self.run([PY, str(PACKAGE / "install.py"), str(self.repo)])
+        self.run([PY, str(PACKAGE / "install.py"), str(self.repo), *(["--local"] if local else [])])
         cfg = self.config()
         cfg["checks"] = checks if checks is not None else [
             {"name": "tests", "cmd": PASS_CMD, "enabled": True, "timeout": 60, "retry_on_fail": 0}]
         cfg.update(config_overrides)
         self.write_config(cfg)
         self.git(self.repo, "add", "-A")
-        self.git(self.repo, "commit", "-m", "install factory")
+        self.git(self.repo, "commit", "--allow-empty", "-m", "install factory")  # local: nothing to commit
         self.git(self.repo, "push")
 
     def close(self):

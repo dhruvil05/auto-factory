@@ -8,9 +8,15 @@ Usage:
       replace the factory's scripts and dashboard; keeps config.json, seed-users.json
       and the agent and skill prompts. --prompts replaces the prompts too (your old
       ones are saved in factory/archive/prompts-<time>/ first).
+  --local (with either)
+      keep the factory out of git on this machine: its files are listed in
+      .git/info/exclude (never committed) instead of .gitignore, so nothing needs
+      committing and job branches carry only your app's changes. Upgrades stay
+      local by themselves. Each machine then installs and configures its own copy.
 
 Profiles: blank, backoffice, web-app, api-service, library, mobile-app, data-pipeline.
-It copies files and edits .gitignore, AGENTS.md and CLAUDE.md. It never commits,
+It copies files and edits .gitignore (or, with --local, .git/info/exclude), AGENTS.md
+and CLAUDE.md. It never commits,
 pushes, or talks to GitHub: the steps that need you are printed at the end.
 """
 
@@ -31,6 +37,8 @@ PROMPTS = (".claude/agents/", ".claude/skills/factory/", ".agents/skills/factory
 TAILORED = ("factory/config.json", "factory/seed-users.json") + PROMPTS
 RUNTIME = ("factory/jobs/", "factory/config-history/", "factory/archive/", ".worktrees/")
 PROFILE_HEADING = "## Factory profile"
+LOCAL_START = "# >>> auto-factory: kept out of git on this machine (install.py --local)"
+LOCAL_END = "# <<< auto-factory"
 
 
 def die(msg):
@@ -74,12 +82,60 @@ def add_profile(target, name):
     return done
 
 
+def git_out(target, *args):
+    res = subprocess.run(["git", *args], cwd=target, capture_output=True, text=True)
+    return res.stdout.strip() if res.returncode == 0 else ""
+
+
+def exclude_file(target):
+    """.git/info/exclude for this checkout (also right when .git is a file, in a worktree)."""
+    rel = git_out(target, "rev-parse", "--git-path", "info/exclude")
+    return (target / rel).resolve() if rel else target / ".git" / "info" / "exclude"
+
+
+def local_block(text):
+    """(lines before, the block's lines or None, lines after) of an exclude file."""
+    lines = text.splitlines()
+    if LOCAL_START not in lines:
+        return lines, None, []
+    i = lines.index(LOCAL_START)
+    j = lines.index(LOCAL_END, i) if LOCAL_END in lines[i:] else len(lines) - 1
+    return lines[:i], lines[i + 1:j], lines[j + 1:]
+
+
+def is_local(target):
+    f = exclude_file(target)
+    return f.exists() and local_block(f.read_text(encoding="utf-8", errors="replace"))[1] is not None
+
+
+def make_local(target, files):
+    """Write the factory's paths into .git/info/exclude. Returns (paths, tracked): tracked lists
+    the factory files git already tracks, which an exclude can't hide."""
+    agents = sorted(f for f in files if f.startswith(".claude/agents/"))
+    tops = ["/factory/", "/.claude/skills/factory/", "/.agents/skills/factory/", "/.worktrees/"]
+    tops += ["/" + f for f in agents]
+    for name in ("AGENTS.md", "CLAUDE.md"):  # only when the install made them: never hide the project's own
+        if (target / name).exists() and not git_out(target, "ls-files", "--", name):
+            tops.append("/" + name)
+    f = exclude_file(target)
+    before, _, after = local_block(f.read_text(encoding="utf-8", errors="replace") if f.exists() else "")
+    while before and not before[-1].strip():
+        before.pop()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    lines = before + ([""] if before else []) + [LOCAL_START] + tops + [LOCAL_END] + after
+    f.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    tracked = git_out(target, "ls-files", "--", "factory", ".claude/skills/factory", ".agents/skills/factory",
+                      *agents).splitlines()
+    return tops, tracked
+
+
 def main(argv):
     ap = argparse.ArgumentParser(prog="install.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("project")
     ap.add_argument("--upgrade", action="store_true")
     ap.add_argument("--prompts", action="store_true")
     ap.add_argument("--profile")
+    ap.add_argument("--local", action="store_true")
     a = ap.parse_args(argv)
     target = Path(a.project).resolve()
     if not (target / ".git").exists():
@@ -116,20 +172,37 @@ def main(argv):
         shutil.copy2(src, dst)
         copied.append(rel)
 
-    gitignore = target / ".gitignore"
-    existing = gitignore.read_text(encoding="utf-8").splitlines() if gitignore.exists() else []
-    missing = [line for line in IGNORE if line not in existing]
-    if missing:
-        with gitignore.open("a", encoding="utf-8") as f:
-            if existing and existing[-1].strip():
-                f.write("\n")
-            f.write("# auto-factory runtime state\n" + "\n".join(missing) + "\n")
+    local = a.local or (a.upgrade and is_local(target))
+    missing, tracked = [], []
+    profile_notes = add_profile(target, a.profile) if a.profile else []  # first: AGENTS.md may be new
+    if local:
+        _, tracked = make_local(target, files)
+    else:
+        gitignore = target / ".gitignore"
+        existing = gitignore.read_text(encoding="utf-8").splitlines() if gitignore.exists() else []
+        missing = [line for line in IGNORE if line not in existing]
+        if missing:
+            with gitignore.open("a", encoding="utf-8") as f:
+                if existing and existing[-1].strip():
+                    f.write("\n")
+                f.write("# auto-factory runtime state\n" + "\n".join(missing) + "\n")
     subprocess.run(["git", "config", "core.longpaths", "true"], cwd=target, capture_output=True)
-    profile_notes = add_profile(target, a.profile) if a.profile else []
 
     print(f"{'Upgraded' if a.upgrade else 'Installed'} auto-factory "
           f"{(TEMPLATE / 'factory' / 'VERSION').read_text().strip()} in {target}")
     print(f"  {len(copied)} files written, {same} unchanged" + (f", {len(missing)} .gitignore lines added" if missing else ""))
+    if local:
+        print("  Local install: the factory's files are listed in .git/info/exclude, so git ignores them on\n"
+              "  this machine only. Nothing to commit; other machines install their own copy.")
+        if tracked:
+            dirs = ("factory/", ".claude/skills/factory/", ".agents/skills/factory/")
+            paths = sorted({next((d.rstrip("/") for d in dirs if t.startswith(d)), t) for t in tracked})
+            print(f"  {len(tracked)} of the factory's files are already tracked in git, and an exclude can't hide\n"
+                  "  tracked files. To keep them local, stop tracking them (the files stay on disk), then commit:\n"
+                  "    git rm -r --cached " + " ".join(paths))
+        for name in ("AGENTS.md", "CLAUDE.md"):
+            if a.profile and git_out(target, "ls-files", "--", name):
+                print(f"  {name} is tracked, so its new lines show as a change: commit them, or keep them uncommitted.")
     if backed:
         print(f"  Your previous prompts ({backed} files) are saved in {backup.relative_to(target).as_posix()}/")
     for note in profile_notes:
@@ -160,7 +233,8 @@ Next steps:
        gh label create factory --color 5319E7 --description "Build this with the factory"
        gh label create factory:needs-info --color FBCA04 --description "The factory asked the author"
        gh label create factory:needs-human --color D93F0B --description "The factory needs a human decision"
-  4. Commit the files above and push them to the base branch (jobs branch from origin).
+  4. """ + ("Nothing to commit: this local install stays out of git (.git/info/exclude)."
+             if local else "Commit the files above and push them to the base branch (jobs branch from origin).") + """
   5. python factory/bin/serve.py, open the printed link, set the check steps in
      Settings, and press Test on main.
   6. Label a small issue `factory`, then /factory run (Claude Code), $factory run (Codex)

@@ -38,6 +38,8 @@ POST bodies must be JSON objects sent with `Content-Type: application/json`
 | `GET` | `/api/alerts` | | Alert events and whether a webhook is set (never the full address) |
 | `POST` | `/api/alerts` | `{events, webhook?}` | Save alert settings (omit `webhook` to keep it, `""` to remove it) |
 | `POST` | `/api/alerts/test` | | Send a test alert to the webhook |
+| `GET` | `/api/prices/search?q=<model>[&refresh=1]` | | Search the public price lists: `{results: [{source, list, id, name, provider, input, cache_read?, output, schedule?, price}], lists, errors}` |
+| `GET` | `/api/prices/lookup?source=<list>:<id>[&refresh=1]` | | One list entry, and the same as a saved price (for **Refresh prices**) |
 
 `<id>` is a job id such as `045-add-a-priority-column`. Feedback and reject text
 must be non-empty and at most 20,000 characters.

@@ -192,6 +192,21 @@ def parse_output(kind, out):
     return reply, None, None
 
 
+def reported_cost(pattern, out):
+    """The cost a tool printed, from the harness's `cost_pattern` (a regex whose one group is the
+    amount in USD, e.g. `Cost: \\$([0-9.]+)`). The last match counts; None when none matches."""
+    try:
+        found = re.findall(pattern, out or "")
+    except re.error:
+        return None
+    for raw in reversed(found):
+        try:
+            return float(str(raw if isinstance(raw, str) else raw[0]).replace(",", ""))
+        except (ValueError, IndexError):
+            continue
+    return None
+
+
 def token_count(kind, out):
     """Total tokens a run used, when the tool reports it: Claude Code's JSON `usage`,
     or Codex's closing "tokens used" line followed by the number. None otherwise."""
@@ -331,12 +346,15 @@ def run_agent(cfg, job, role, task, model_tier, port=None, role_for_port=None, s
     finally:
         live.finish()
     reply, cost, err = parse_output(h["output"], out)
-    used = None
+    used, timeline = None, None
     if h["output"] == "claude-json":
         used = usage.claude_usage(out)
     elif codex:
         session = usage.session_from_output(out) or live.session
         used = (usage.codex_usage(session) if session else None) or live.usage
+        timeline = usage.codex_timeline(session) if session else None
+    if cost is None and h.get("cost_pattern"):
+        cost = reported_cost(h["cost_pattern"], out)
     if ended:
         reply, err = "", None
     elif code != 0 and not err and h["output"] == "text":
@@ -347,7 +365,7 @@ def run_agent(cfg, job, role, task, model_tier, port=None, role_for_port=None, s
         "started": started, "seconds": round(time.monotonic() - t0, 1), "exit": code,
         "timed_out": timed_out, "stopped": bool(ended), "cost_usd": cost,
         "tokens": usage.total(used) if used else token_count(h["output"], out), "usage": used,
-        "reply": reply, "error": err, "log": f"runs/{stem}.log",
+        "usage_by_time": timeline, "reply": reply, "error": err, "log": f"runs/{stem}.log",
     }
     note = "\n\n[auto-factory: stopped from the dashboard; the step runs again on resume]\n" if ended else ""
     log_file.write_text(f"$ {command}\n\n{out}{note}", encoding="utf-8")

@@ -148,6 +148,27 @@ class RunnerTest(unittest.TestCase):
         finally:
             proc.wait(timeout=120)
 
+    def test_a_local_install_runs_a_job_without_the_factory_in_git(self):
+        import subprocess
+        self.sb = Sandbox(local=True)
+        cfg = self.sb.config()
+        cfg["routing"]["low"]["auto_merge"] = True
+        cfg["runner"]["harnesses"]["fake"] = {"cmd": f'"{PY}" "{FAKE}"', "prompt": "stdin", "output": "claude-json",
+                                              "model_flag": "", "models": {}, "verified": True}
+        cfg["runner"]["harness"] = "fake"
+        self.sb.write_config(cfg)
+        git = lambda *a: subprocess.run(["git", *a], cwd=self.sb.repo, capture_output=True, text=True).stdout
+        self.assertEqual(git("ls-files", "factory", ".claude", ".agents"), "")   # nothing of it tracked
+        self.assertEqual(git("status", "--porcelain"), "")                       # and git doesn't see it
+        self.sb.add_issue(1, "Tiny change")
+        self.run_factory()
+        job = self.sb.jobjson("001-tiny-change")
+        self.assertEqual(job["stage"], "merged")
+        # the gate passed, and it fails any branch that touches the factory's files (protected paths)
+        checks = (self.sb.jobdir(job["id"]) / "round-1" / "checks.md").read_text(encoding="utf-8")
+        self.assertTrue(checks.startswith("GATE: PASS"), checks)
+        self.assertEqual(git("status", "--porcelain"), "")                       # still nothing for git to see
+
     def test_auto_merge_and_prompt_file_mode(self):
         self.make(prompt="file", auto_merge=True)
         self.sb.add_issue(1, "Tiny change")

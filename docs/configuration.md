@@ -57,9 +57,34 @@ want, and each tool's command and model names.
 
 ![Settings: which CLI runs the agents, per role](screenshots/settings-agent-tools.png)
 
-**General**: git and shell, limits and cost caps, **Prices** (USD per million
-tokens per model, so tools that report only tokens get a cost too; models used on
-jobs without a price show up as one-click buttons), and **Alerts**.
+**General**: git and shell, limits and cost caps, **Prices** and **Alerts**.
+
+### Prices
+
+Prices are in USD per million tokens, one row per model. They let tools that
+report only tokens (Codex, for example) get a cost too. Models used on jobs
+without a price show up as one-click buttons.
+
+- **Find** searches two free public price lists for the model:
+  [OpenRouter's](https://openrouter.ai/models) and
+  [LiteLLM's](https://github.com/BerriAI/litellm). Together they cover
+  thousands of models from every major provider. Pick the entry whose prices
+  match your provider's price page, because the same model costs different
+  amounts at different providers. **Use** fills the row in, including the hours
+  when the model costs more (OpenRouter lists those).
+- **Peak hours:** a row can carry hours with other prices, for example
+  DeepSeek at twice the price on weekdays 01:00 to 04:00 and 06:00 to 10:00
+  UTC. Codex runs are priced turn by turn, at the price of the hour each turn
+  happened, so a run that crosses into peak hours is priced right.
+- **Refresh prices** reads the newest prices for every row that came from a
+  list. A number you edit by hand makes that row your own price, which Refresh
+  leaves alone.
+- The lists are downloaded only when you press Find or Refresh, then kept for
+  a day in `factory/jobs/_prices/`. Nothing about you or your project is sent.
+
+**Reported cost** (Settings, Agent tools, a tool's **Advanced**): if a tool
+prints what a run cost, give a pattern such as `Cost: \$([0-9.]+)`. That amount
+is used instead of an estimate. Claude Code reports its cost already.
 
 ![Settings: limits, cost caps and prices per million tokens](screenshots/settings-prices.png)
 

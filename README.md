@@ -4,7 +4,7 @@ Turn labeled GitHub issues into reviewed pull requests with a team of AI agents.
 
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Dependencies: standard library only](https://img.shields.io/badge/dependencies-stdlib%20only-2ea44f)
-![Version 0.5.1](https://img.shields.io/badge/version-0.5.1-informational)
+![Version 0.7.0](https://img.shields.io/badge/version-0.7.0-informational)
 
 ## Overview
 

@@ -19,6 +19,8 @@
   --pass-bg:#E3F2E9; --pass-ink:#17643D; --fail-bg:#FCE8E6; --pend-bg:#EEEEF0; --pend-ink:#4A4A55; --warn-bg:#FFF1D6;
   --column:#EFEFEB; --hover:#F5F5F2; --step-off:#E2E2DD; --backdrop:rgba(24,24,27,.4);
   --shadow:0 1px 2px rgba(24,24,27,.05); --shadow-up:0 -6px 18px rgba(24,24,27,.06);
+  --viz-1:#5598e7; --viz-2:#f08354; --viz-3:#33bd8a; --viz-4:#eda100; --viz-on-4:#0b0b0b;
+  --viz-line:#5598e7; --viz-bar:#86b6ef; --viz-bar2:#3987e5; --viz-wash:rgba(85,152,231,.12); --viz-band:rgba(85,152,231,.10); --viz-track:#e7f0fc; --viz-other:#b9b8b2;
   color-scheme:light;
 }
 @media (prefers-color-scheme:dark){
@@ -31,6 +33,7 @@
     --pass-bg:#11291B; --pass-ink:#7BD9A0; --fail-bg:#2E1514; --pend-bg:#24252A; --pend-ink:#B9BAC1; --warn-bg:#2E2410;
     --column:#1A1B1E; --hover:#1E1F23; --step-off:#2E2F35; --backdrop:rgba(0,0,0,.6);
     --shadow:0 1px 2px rgba(0,0,0,.3); --shadow-up:0 -6px 18px rgba(0,0,0,.35);
+    --viz-1:#3987e5; --viz-2:#d95926; --viz-3:#199e70; --viz-4:#c98500; --viz-on-4:#ffffff; --viz-line:#6da7ec; --viz-bar:#256abf; --viz-bar2:#6da7ec; --viz-wash:rgba(109,167,236,.14); --viz-band:rgba(109,167,236,.10); --viz-track:#1d2635; --viz-other:#5e5e64;
     color-scheme:dark;
   }
 }
@@ -43,6 +46,7 @@
   --pass-bg:#11291B; --pass-ink:#7BD9A0; --fail-bg:#2E1514; --pend-bg:#24252A; --pend-ink:#B9BAC1; --warn-bg:#2E2410;
   --column:#1A1B1E; --hover:#1E1F23; --step-off:#2E2F35; --backdrop:rgba(0,0,0,.6);
   --shadow:0 1px 2px rgba(0,0,0,.3); --shadow-up:0 -6px 18px rgba(0,0,0,.35);
+  --viz-1:#3987e5; --viz-2:#d95926; --viz-3:#199e70; --viz-4:#c98500; --viz-on-4:#ffffff; --viz-line:#6da7ec; --viz-bar:#256abf; --viz-bar2:#6da7ec; --viz-wash:rgba(109,167,236,.14); --viz-band:rgba(109,167,236,.10); --viz-track:#1d2635; --viz-other:#5e5e64;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -168,6 +172,125 @@ table.tbl{border-collapse:collapse;width:100%}
 /* board */
 .bhead{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px}
 .bhead-l{display:flex;flex-direction:column;gap:6px;min-width:0}
+.bhead-r{display:flex;align-items:center;gap:10px;margin-left:auto;flex:0 1 auto;min-width:0}
+.bsearch{position:relative;display:flex;align-items:center;width:300px;min-width:0;flex:0 1 300px}
+@media (max-width:760px){.bhead-r{width:100%;margin-left:0}.bsearch{flex:1 1 auto;width:auto}}
+.bsearch svg{position:absolute;left:11px;color:var(--mute);pointer-events:none}
+.bsearch .field{width:100%;padding-left:34px;padding-right:30px;min-height:38px}
+.bsearch kbd{position:absolute;right:9px;font:600 11px/1 ui-monospace,Consolas,monospace;color:var(--mute);border:1px solid var(--line);border-radius:5px;padding:3px 6px;pointer-events:none}
+.bsearch .field:focus+kbd,.bsearch .field:not(:placeholder-shown)+kbd{display:none}
+.bfound{margin:-8px 0 0;font-size:13px;color:var(--mute);display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+.bfound:empty{display:none}
+.bfound b{color:var(--ink)}
+.board-body{display:flex;flex-direction:column;gap:36px;min-width:0;position:relative} /* holds its hidden labels in, too */
+/* thin scrollbars where the board scrolls inside itself */
+.lane-cards,.board-body{scrollbar-width:thin;scrollbar-color:var(--field) transparent}
+/* dashboard (statistics): stat tiles, estimates, then chart cards two per row (one when narrow) */
+.statspage{gap:20px}
+.stats-intro{margin:0;font-size:14px;line-height:21px;max-width:760px}
+.rangebar{align-self:flex-start}
+.stats-body{display:flex;flex-direction:column;gap:16px}
+.stiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px}
+.stile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px 10px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.stile-l{font-size:12px;font-weight:600;color:var(--mute)}
+.stile-v{font-size:22px;line-height:28px;font-weight:700;letter-spacing:-.01em;color:var(--ink)}
+.stile-s{font-size:12px;line-height:17px;color:var(--mute)}
+.stile .vchart{margin-top:6px}
+.vgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:16px;align-items:stretch}
+.vcard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px 18px;display:flex;flex-direction:column;gap:12px;min-width:0;container-type:inline-size}
+.vcard.wide{grid-column:1 / -1}
+.vcard-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.vcard-h h2{font-size:15px;font-weight:600}
+.vcard-sub{margin:3px 0 0;font-size:12px;line-height:17px;color:var(--mute)}
+.vcard-b{min-width:0;display:flex;flex-direction:column;gap:10px}
+.vchart{width:100%;min-width:0;position:relative}
+.vchart svg{display:block;overflow:visible}
+[data-tip-v]{cursor:default;outline:none}
+a[data-tip-v]{cursor:pointer}
+[data-tip-v]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* estimates */
+.fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px}
+.fblock{background:var(--sunk);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.fhead{font-size:12px;font-weight:600;color:var(--mute);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.fhead .field{width:64px;min-height:28px;padding:3px 8px;font-size:13px}
+.fbig{font-size:20px;line-height:26px;font-weight:700;color:var(--ink)}
+.fsub{font-size:12px;line-height:17px;color:var(--ink2)}
+.fsub.mute{color:var(--mute)}
+/* marks: thin, light, rounded data ends; text in text colors */
+.v-grid{stroke:var(--line2);stroke-width:1}
+.v-tick{font-size:11px;fill:var(--mute);font-variant-numeric:tabular-nums}
+.v-lbl{font-size:12px;fill:var(--ink2)}
+.v-lbl.small{font-size:11px}
+a .v-lbl:hover{fill:var(--accent-ink);text-decoration:underline}
+.v-val{font-size:12px;font-weight:600;fill:var(--ink2);font-variant-numeric:tabular-nums}
+.v-line{fill:none;stroke:var(--viz-line);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.v-line.thin{stroke-width:1.5}
+.v-line.dash{stroke-dasharray:5 4}
+.v-wash{fill:var(--viz-wash);stroke:none}
+.v-band{fill:var(--viz-band);stroke:none}
+.v-now{stroke:var(--line);stroke-width:1}
+.v-cross{stroke:var(--mute);stroke-width:1}
+.v-cross[hidden]{display:none}
+.v-dot{fill:var(--viz-line);stroke:var(--card);stroke-width:2}
+.v-dot.hollow{fill:var(--card);stroke:var(--viz-line);stroke-width:2}
+.v-hitc{fill:transparent}
+.v-pt{fill:var(--viz-line);stroke:var(--card);stroke-width:2}
+.v-pt.other{fill:var(--viz-other)}
+a:hover .v-pt,a:focus-visible .v-pt{r:7}
+.v-fit{stroke:var(--mute);stroke-width:1.5;stroke-dasharray:4 4}
+.v-bar{fill:var(--viz-bar)}
+.v-bar2{fill:var(--viz-bar2)}
+g:hover>.v-bar,g:focus-visible>.v-bar{fill:var(--viz-bar2)}
+.v-stem{stroke:var(--viz-bar);stroke-width:2;stroke-linecap:round}
+rect.c1{fill:var(--viz-1)} rect.c2{fill:var(--viz-2)} rect.c3{fill:var(--viz-3)} rect.c4{fill:var(--viz-4)}
+rect[data-tip-v]:hover,rect[data-tip-v]:focus-visible{opacity:.8}
+/* one whole split into parts */
+.segbar{display:flex;gap:2px;height:28px}
+.vseg{display:flex;align-items:center;min-width:0;padding:0 8px;border-radius:4px}
+.vseg b{font-size:12px;font-weight:700;color:#fff;white-space:nowrap}
+.vseg.c4 b{color:var(--viz-on-4)}
+.vseg.c1,.vlegend i.c1{background:var(--viz-1)} .vseg.c2,.vlegend i.c2{background:var(--viz-2)}
+.vseg.c3,.vlegend i.c3{background:var(--viz-3)} .vseg.c4,.vlegend i.c4{background:var(--viz-4)}
+/* share meters */
+.meters{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:minmax(80px,max-content) minmax(0,1fr) max-content;gap:12px 14px;align-items:center}
+.meters li{display:contents}
+.meter-n{font-size:13px;color:var(--ink2);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meter-t{display:block;height:10px;border-radius:999px;background:var(--viz-track);overflow:hidden}
+.meter-t i{display:block;height:100%;border-radius:999px;background:var(--viz-line)}
+.meter-v{font-size:12px;font-weight:600;color:var(--ink2);font-variant-numeric:tabular-nums;text-align:right}
+@container (max-width:420px){.meters{grid-template-columns:minmax(0,1fr) max-content;row-gap:4px}.meter-n{grid-column:1 / -1;margin-top:6px}}
+/* legends mirror their marks */
+.vlegend{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12px;color:var(--ink2)}
+.vlegend li{display:inline-flex;align-items:center;gap:7px}
+.vlegend i{width:10px;height:10px;border-radius:3px}
+.vlegend i.k-line{width:16px;height:2px;border-radius:2px;background:var(--viz-line)}
+.vlegend i.k-dash{width:16px;height:0;border-top:2px dashed var(--viz-line);border-radius:0}
+.vlegend i.k-band{width:16px;height:10px;background:var(--viz-band);border:1px solid var(--viz-wash)}
+.vlegend i.k-dot{width:10px;height:10px;border-radius:50%;background:var(--viz-line)}
+.vlegend i.k-dot2{width:10px;height:10px;border-radius:50%;background:var(--viz-other)}
+.vtable-w{overflow-x:auto}
+.vtable{width:100%;border-collapse:collapse;font-size:13px}
+.vtable th,.vtable td{padding:7px 0;border-bottom:1px solid var(--line2);text-align:left}
+.vtable thead th{font-size:12px;font-weight:600;color:var(--mute)}
+.vtable tbody th{font-weight:500;color:var(--ink2);padding-right:12px}
+.vtable .num{text-align:right;padding-left:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.viztip{position:fixed;z-index:80;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.16);padding:8px 11px;display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--mute);max-width:300px}
+.viztip strong{font-size:14px;color:var(--ink)}
+.viztip[hidden]{display:none}
+.lane-cards::-webkit-scrollbar,.board-body::-webkit-scrollbar{width:8px;height:8px}
+.lane-cards::-webkit-scrollbar-thumb,.board-body::-webkit-scrollbar-thumb{background:var(--field);border-radius:8px}
+/* From tablet width up the page stays put: the head is always in view, and each lane (or the
+   list) scrolls on its own. Phones keep the normal page scroll. */
+@media (min-width:761px){
+  .wrap.boardpage{height:calc(100dvh - var(--board-top, 61px));min-height:460px;padding-bottom:20px;gap:20px;box-sizing:border-box}
+  .boardpage .board-body{flex:1 1 auto;min-height:0}
+  .boardpage[data-view="board"] .board-body{display:flex}
+  /* a lane is as tall as its cards, up to the board's height; then its cards scroll */
+  .boardpage[data-view="board"] .kanban{flex:1 1 auto;min-height:0;align-items:start;height:100%}
+  .boardpage[data-view="board"] .lane{min-height:0;max-height:100%;overflow:hidden}
+  .boardpage[data-view="board"] .lane-cards{flex:1 1 auto;min-height:0;overflow-y:auto;margin-right:-8px;padding-right:8px;padding-bottom:2px}
+  .boardpage[data-view="list"] .board-body{overflow-y:auto;margin-right:-10px;padding-right:10px}
+}
 .seg{display:inline-flex;padding:3px;gap:2px;background:var(--sunk);border:1px solid var(--line);border-radius:10px}
 .seg-b{font:inherit;font-size:13px;font-weight:600;display:inline-flex;align-items:center;gap:6px;padding:6px 12px;min-height:32px;border:0;border-radius:7px;background:none;color:var(--mute);cursor:pointer}
 .seg-b:hover{color:var(--ink)}
@@ -253,11 +376,11 @@ details[open]>summary{margin-bottom:8px}
 .costrow{display:flex;justify-content:space-between;gap:8px;font-size:13px}
 /* prices: a list like the check steps; on a narrow card each row stacks (model, then the three prices) */
 .prices{display:flex;flex-direction:column}
-.prow{display:grid;grid-template-columns:minmax(160px,1.3fr) repeat(3,minmax(110px,1fr)) 36px;gap:10px 12px;align-items:center;padding:10px 24px;border-top:1px solid var(--line2)}
+.prow{display:grid;grid-template-columns:minmax(160px,1.3fr) repeat(3,minmax(110px,1fr)) 36px;gap:10px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line2)}
 .prow.head{padding-top:12px;padding-bottom:4px;font-size:12px;font-weight:600;color:var(--mute)}
 .prices:not(:has(#price-rows .prow)) .prow.head{display:none}
 .prices:has(#price-rows .prow) .pempty{display:none}
-.pempty{margin:0;padding:14px 24px 18px;border-top:1px solid var(--line2);font-size:13px;color:var(--mute)}
+.pempty{margin:0;padding:14px 0 0;border-top:1px solid var(--line2);font-size:13px;color:var(--mute)}
 .pcell{display:flex;flex-direction:column;gap:4px;min-width:0}
 .pcell .field{width:100%;min-width:0}
 .plbl{display:none;font-size:12px;font-weight:600;color:var(--mute)}
@@ -267,6 +390,17 @@ details[open]>summary{margin-bottom:8px}
 .pmodel-in .field{flex:1 1 auto}
 .pmeta{grid-column:1 / -1;margin-top:-2px;line-height:17px;overflow-wrap:anywhere}
 .pmeta .peak{color:var(--warn-ink);font-weight:600}
+/* hours with a different price, under a price row */
+.phours{grid-column:1 / -1;min-width:0}
+.phours>summary{cursor:pointer;width:max-content;max-width:100%;font-size:12px;font-weight:600;color:var(--ink2);padding:2px 0}
+.phours>summary:hover{color:var(--ink)}
+.phours .help{margin:6px 0 8px}
+.hlist{list-style:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:8px}
+.hlist:empty{display:none}
+.hrow{display:grid;grid-template-columns:minmax(104px,1.1fr) repeat(2,minmax(64px,.6fr)) repeat(3,minmax(76px,1fr)) 36px;gap:8px 10px;align-items:end;background:var(--sunk);border-radius:10px;padding:10px 12px}
+.hcell{display:flex;flex-direction:column;gap:4px;min-width:0}
+.hlbl{font-size:11px;font-weight:600;color:var(--mute)}
+.hcell .field{width:100%;min-width:0}
 .pflist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;max-height:min(52vh,480px);overflow:auto;border:1px solid var(--line);border-radius:10px}
 .pfrow{display:flex;align-items:center;gap:12px;padding:10px 12px;border-top:1px solid var(--line2)}
 .pfrow:first-child{border-top:0}
@@ -275,11 +409,13 @@ details[open]>summary{margin-bottom:8px}
 .pfind-q{display:flex;flex-direction:column;gap:6px}
 .costhow{color:var(--ink2)}
 @container (max-width:620px){
-  .prow{grid-template-columns:repeat(3,minmax(0,1fr)) 36px;padding:14px 16px}
+  .prow{grid-template-columns:repeat(3,minmax(0,1fr)) 36px;padding:14px 0}
   .prow.head{display:none}
   .prow .pmodel{grid-column:1 / 4}
   .prow .prm{grid-column:4;grid-row:1;align-self:end}
   .plbl{display:block}
+  .hrow{grid-template-columns:minmax(0,1.6fr) repeat(2,minmax(0,1fr)) 36px;column-gap:8px;padding:10px}
+  .hrow .hrm{grid-column:4;grid-row:1}
 }
 .tokstat{display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:8px;margin:0}
 .tokstat>div{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
@@ -426,53 +562,74 @@ details[open]>summary{margin-bottom:8px}
 .cost-total{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .cost-total b{font-size:22px;font-weight:700}
 
-/* settings */
-.settings{display:grid;grid-template-columns:200px minmax(0,1fr);gap:40px;align-items:start}
+/* settings: a quiet page. Cards stack one per row, and each card is a grid of fields
+   (label, control, help) that fills its width: four across on a wide screen, two on a laptop,
+   one on a phone. Lists, tables and long commands take the whole card (.full, .single). */
+.settings{display:grid;grid-template-columns:184px minmax(0,1fr);gap:36px;align-items:start}
 .snav-wrap{position:sticky;top:84px;display:flex;flex-direction:column;gap:2px}
-.snav{display:block;font-size:14px;color:var(--mute);text-decoration:none;padding:8px 12px;border-radius:8px;white-space:nowrap}
+.snav{display:block;font-size:14px;color:var(--mute);text-decoration:none;padding:7px 12px;border-radius:8px;white-space:nowrap}
 .snav:hover{background:var(--hover);color:var(--ink)}
-.snav[aria-current="page"]{background:var(--accent-bg);color:var(--accent-ink);font-weight:600}
-.settings-main{min-width:0;display:flex;flex-direction:column;gap:20px}
-/* cards flow two per row on wide screens; lists and tables (.wide) and everything that isn't a card span the row */
-.secgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-items:start}
+.snav[aria-current="page"]{background:var(--hover);color:var(--ink);font-weight:600;box-shadow:inset 2px 0 0 var(--accent)}
+.settings-main{min-width:0;display:flex;flex-direction:column;gap:18px}
+.secgrid{display:flex;flex-direction:column;gap:14px}
 .secgrid>*{min-width:0}
-@media (min-width:1600px){.secgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.secgrid>:not(.sgroup),.secgrid>.sgroup.wide{grid-column:1 / -1}}
 @media (min-width:1600px){.wrap.settings{padding-left:48px;padding-right:48px}}
-.intro{display:flex;flex-direction:column;gap:6px}
-.intro h1{font-size:24px;font-weight:700;letter-spacing:-.01em}
-.intro p{margin:0;font-size:14px;line-height:21px;color:var(--mute);max-width:720px}
+.intro{display:flex;flex-direction:column;gap:6px;margin-bottom:2px}
+.intro h1{font-size:22px;font-weight:700;letter-spacing:-.01em}
+.intro p{margin:0;font-size:14px;line-height:21px;color:var(--mute);max-width:760px}
 .intro code,.help code{font-size:12px;background:var(--sunk);border-radius:6px;padding:1px 6px}
-.sgroup{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);min-width:0;container-type:inline-size}
-/* a narrow card stacks each setting's label above its control, whatever the window width */
-@container (max-width:620px){.srow{grid-template-columns:minmax(0,1fr);gap:8px}.srow-l{padding-top:0}}
-.sgroup-h{display:flex;align-items:center;gap:12px;padding:16px 24px;border-bottom:1px solid var(--line2)}
+.sgroup{display:flex;flex-wrap:wrap;align-items:flex-start;column-gap:24px;
+  padding:0 20px 20px;background:var(--card);border:1px solid var(--line);border-radius:14px;min-width:0;container-type:inline-size}
+.sgroup>*{flex:1 1 100%;min-width:0}
+/* fields share each row and grow to fill it, so a card never has an empty column */
+.sgroup>.srow:not(.single):not(.full){flex:1 1 240px}
+.sgroup-h{display:flex;align-items:center;gap:12px;padding:16px 0 0}
 .sgroup-h h2{font-size:15px;font-weight:600;flex:1 1 auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.sgroup-f{padding:14px 24px;border-top:1px solid var(--line2);font-size:12px;line-height:18px;color:var(--mute)}
-.srow{display:grid;grid-template-columns:minmax(0,230px) minmax(0,1fr);gap:8px 32px;padding:18px 24px;align-items:start}
-.srow+.srow{border-top:1px solid var(--line2)}
-.srow.single{display:flex;flex-direction:column;gap:10px}
-.srow-l{display:flex;flex-direction:column;gap:4px;padding-top:7px}
-.srow-l .lbl{font-size:14px;font-weight:600}
-.srow-c{min-width:0;display:flex;flex-direction:column;gap:8px}
-.srow-c>.field,.srow-c>select.field{width:100%;max-width:560px}
-.srow-c>.field.short,.money .field.short{max-width:160px}
-.srow-c select.field{max-width:340px}
+.sgroup-f{padding:16px 0 0;font-size:12px;line-height:18px;color:var(--mute)}
+.srow{display:flex;flex-direction:column;gap:6px;padding:16px 0 0;min-width:0}
+.srow-l{display:contents}
+.srow-l .lbl{order:1;font-size:13px;font-weight:600}
+.srow-l .help{order:3}
+.srow-c{order:2;min-width:0;display:flex;flex-direction:column;gap:8px}
+.srow.single{gap:10px}
+.srow-c>.field,.srow-c>select.field,.srow-c select.field{width:100%;max-width:none}
+.srow-c>.field.short{max-width:none}
+.money{display:flex;align-items:center;gap:6px}
+.money .field.short{flex:1 1 auto;max-width:none;min-width:0}
+.risktbl{display:grid;grid-template-columns:minmax(100px,160px) repeat(3,minmax(0,1fr));column-gap:24px;padding-top:6px}
+.riskrow{display:contents}
+.riskrow>*{display:flex;flex-direction:column;justify-content:center;gap:4px;padding:10px 0;border-top:1px solid var(--line2);min-width:0}
+.riskrow>strong{font-size:14px;font-weight:600}
+.riskrow.head>*{border-top:0;padding:10px 0 4px;font-size:12px;font-weight:600;color:var(--mute)}
+.riskrow select.field{width:100%;max-width:280px}
+.risklbl{display:none;font-size:12px;font-weight:600;color:var(--mute)}
+@container (max-width:620px){
+  .risktbl{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px}
+  .riskrow.head{display:none}
+  .riskrow>span:nth-child(2){grid-column:1 / -1}
+  .riskrow select.field{max-width:none}
+  .riskrow>strong{grid-column:1 / -1;border-top:1px solid var(--line2);padding-bottom:0}
+  .riskrow>span{border-top:0}
+  .risklbl{display:block}
+}
 .help{font-size:12px;line-height:17px;color:var(--mute);margin:0}
 .ph{display:inline-flex;flex-wrap:wrap;gap:4px;vertical-align:middle}
 .ph code{font-size:11px;background:var(--sunk);border-radius:5px;padding:1px 5px}
-.sempty{padding:24px;display:flex;flex-direction:column;align-items:flex-start;gap:10px}
+.sempty{padding:16px 0 0;display:flex;flex-direction:column;align-items:flex-start;gap:10px}
 .sempty p{margin:0;font-size:13px;color:var(--mute);max-width:560px}
 .steplist{display:flex;flex-direction:column}
-.stepi{display:grid;grid-template-columns:22px minmax(110px,160px) minmax(0,1fr) 104px 64px auto;gap:10px;align-items:center;padding:10px 24px;border-top:1px solid var(--line2)}
-.stepi.head{border-top:0;padding-top:12px;padding-bottom:4px;font-size:12px;font-weight:600;color:var(--mute)}
+.stepi{display:grid;grid-template-columns:22px minmax(110px,180px) minmax(0,1fr) 104px 64px auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line2)}
+.stepi.head{border-top:0;padding-top:14px;padding-bottom:4px;font-size:12px;font-weight:600;color:var(--mute)}
 .stepi .field{width:100%;min-width:0}
 .stepi .unit .field{width:70px}
 .stepi.off .field{color:var(--mute)}
 .stepi-act{display:flex;gap:4px}
 .stepi-act .icon-btn{width:32px;height:32px}
-.rolegrid{display:grid;grid-template-columns:minmax(0,180px) minmax(0,240px);gap:8px 16px;align-items:center;margin-top:12px}
+.rolegrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,140px),180px) minmax(0,1fr));gap:8px 16px;align-items:center;margin-top:12px}
 .rolegrid .lbl{font-weight:500;color:var(--ink2)}
-.modelgrid{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:8px 12px;align-items:center;max-width:560px}
+.modelgrid{display:grid;grid-template-columns:repeat(4,max-content minmax(0,1fr));gap:8px 12px;align-items:center}
+@container (max-width:760px){.modelgrid{grid-template-columns:repeat(2,max-content minmax(0,1fr))}}
+@container (max-width:400px){.modelgrid{grid-template-columns:max-content minmax(0,1fr)}}
 .modelgrid .lbl{font-weight:500;color:var(--ink2)}
 .emptystate{background:var(--card);border:1px dashed var(--field);border-radius:12px;padding:40px 24px;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center}
 .note-sand{margin:0;font-size:13px;line-height:19px;color:var(--warn-ink);background:var(--sand);border-radius:8px;padding:10px 12px}
@@ -490,17 +647,15 @@ details[open]>summary{margin-bottom:8px}
   .snav-wrap{position:static;display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px}
   .snav-wrap .snav{text-align:center;border:1px solid var(--line);padding:8px 6px;white-space:normal;line-height:18px;display:flex;align-items:center;justify-content:center}
   .snav-wrap .snav[aria-current="page"]{border-color:transparent}
-  .srow{grid-template-columns:minmax(0,1fr);gap:8px;padding:16px}
-  .srow-l{padding-top:0}
-  .sgroup-h,.sgroup-f{padding-left:16px;padding-right:16px}
-  .stepi{grid-template-columns:22px minmax(0,1fr) auto;padding:12px 16px}
+  .sgroup{padding:0 16px 16px}
+  .stepi{grid-template-columns:22px minmax(0,1fr) auto;padding:12px 0}
   .stepi.head{display:none}
   .stepi>.field.mono{grid-column:2 / span 2}
   .stepi>.unit{grid-column:2}
   .stepi>select{grid-column:3}
   .stepi-act{grid-column:2 / span 2;justify-content:flex-end}
-  .rolegrid,.modelgrid{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
-  .sempty{padding:16px}
+  .rolegrid{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
+  .sempty{padding:12px 0 0}
 }
 
 /* auth */
@@ -1094,6 +1249,7 @@ function headerHTML() {
     '<div class="brand">' + LOGO + '<span>auto-factory</span><span class="sep" id="h-sep" aria-hidden="true">/</span><span class="proj" id="h-proj"></span></div>' +
     '<nav aria-label="Main" class="tabs">' +
       '<a class="tab" id="tab-board" href="#/board">Board</a>' +
+      '<a class="tab" id="tab-dash" href="#/dashboard">Dashboard</a>' +
       '<a class="tab" id="tab-settings" href="#/settings/checks">Settings<span id="tab-dot"></span></a>' +
     '</nav>' +
     '<div class="hdr-actions">' +
@@ -1152,6 +1308,8 @@ function updateHeader() {
   var onSettings = app.route.name === 'settings';
   var tb = $('tab-board'), ts = $('tab-settings');
   if (app.route.name === 'board' || app.route.name === 'job') tb.setAttribute('aria-current', 'page'); else tb.removeAttribute('aria-current');
+  var td = $('tab-dash');
+  if (td) { if (app.route.name === 'dashboard') td.setAttribute('aria-current', 'page'); else td.removeAttribute('aria-current'); }
   if (onSettings) ts.setAttribute('aria-current', 'page'); else ts.removeAttribute('aria-current');
   ts.setAttribute('href', '#/settings/' + app.lastSection);
   setHTML($('tab-dot'), isDirty() ? ' <span class="dot" aria-hidden="true"></span><span class="visually-hidden">(unsaved changes)</span>' : '');
@@ -1191,6 +1349,7 @@ function setHTML(el, html) {
 function setTitle() {
   var pn = projectName(), t = 'auto-factory';
   if (app.route.name === 'board') t = (pn ? pn + ' · ' : '') + 'Board · auto-factory';
+  else if (app.route.name === 'dashboard') t = (pn ? pn + ' · ' : '') + 'Dashboard · auto-factory';
   else if (app.route.name === 'settings') {
     var s = SECTIONS.filter(function (x) { return x.key === app.route.section; })[0];
     t = 'Settings: ' + (s ? s.name : '') + ' · auto-factory';
@@ -1206,7 +1365,9 @@ function renderView() {
   if (!v) return;
   var rt = app.route;
   if (rt.name === 'board') {
-    withFocus(function () { v.innerHTML = boardHTML(); });
+    renderBoard();
+  } else if (rt.name === 'dashboard') {
+    renderStats();
   } else if (rt.name === 'settings') {
     ensureDraft();
     v.innerHTML = settingsHTML();
@@ -1229,56 +1390,108 @@ function withFocus(fn) {
 
 /* ------------------------------------------------------------------ board */
 
-function boardHTML() {
-  var s = app.state;
-  if (!s) {
-    return '<main class="wrap"><p class="mute" role="status">' + (app.stateErr ? esc(app.stateErr) : 'Loading the board…') + '</p></main>';
-  }
-  var jobs = jobsList();
+/* The board's jobs, sorted per group; with a search, only the jobs that match it. */
+function boardData() {
+  var all = jobsList(), words = str(app.boardQuery).toLowerCase().split(/\s+/).filter(Boolean);
+  var jobs = words.length ? all.filter(function (j) { return jobMatches(j, words); }) : all;
   var running = jobs.filter(function (j) { return RUNNING.indexOf(j.stage) >= 0; });
   var waiting = jobs.filter(function (j) { return WAITING.indexOf(j.stage) >= 0; });
   var finished = jobs.filter(function (j) { return RUNNING.indexOf(j.stage) < 0 && WAITING.indexOf(j.stage) < 0; });
-  var merged = jobs.filter(function (j) { return j.stage === 'merged'; }).length;
-  var total = 0, partial = false, tokens = 0;
-  jobs.forEach(function (j) {
+  var rank = function (j) { return j.stage === 'needs-human' ? (j.held ? 0 : 1) : 2; };
+  waiting.sort(function (a, b) { return rank(a) - rank(b) || (toMs(a.started) || 0) - (toMs(b.started) || 0); });
+  running.sort(function (a, b) { return pipeIndex(b.stage) - pipeIndex(a.stage) || (toMs(a.started) || 0) - (toMs(b.started) || 0); });
+  finished.sort(function (a, b) { return (toMs(b.ended || b.started) || 0) - (toMs(a.ended || a.started) || 0); });
+  return { all: all, jobs: jobs, words: words, running: running, waiting: waiting, finished: finished };
+}
+/* Every word must appear somewhere: title, #issue, PR, job id, stage, risk, areas, paused/stopped. */
+function jobMatches(j, words) {
+  var hay = [jobTitle(j), issueRef(j), j.issue !== undefined && j.issue !== null ? '#' + j.issue : '', j.id, j.stage, stageLabel(j.stage),
+    j.pr !== undefined && j.pr !== null ? 'pr #' + j.pr + ' pr' + j.pr : '', riskOf(j) || '', riskOf(j) ? 'risk ' + riskOf(j) : '',
+    surfacesOf(j).join(' '), j.paused ? 'paused' : '', j.stopped ? 'stopped' : '', j.held ? 'held approved' : '',
+    WAITING.indexOf(j.stage) >= 0 ? 'waiting needs you' : ''].join(' ').toLowerCase();
+  return words.every(function (w) { return hay.indexOf(w) >= 0; });
+}
+function boardSummaryHTML(all) {
+  var running = 0, waiting = 0, merged = 0, total = 0, partial = false, tokens = 0;
+  all.forEach(function (j) {
+    if (RUNNING.indexOf(j.stage) >= 0) running++;
+    if (WAITING.indexOf(j.stage) >= 0) waiting++;
+    if (j.stage === 'merged') merged++;
     var c = num(obj(j.cost).exact_usd) !== null ? num(obj(j.cost).exact_usd) : jobCost(j);
     if (c !== null) total += c;
     if (obj(j.cost).partial) partial = true;
     tokens += jobTokens(j) || 0;
   });
-  var rank = function (j) { return j.stage === 'needs-human' ? (j.held ? 0 : 1) : 2; };
-  waiting.sort(function (a, b) { return rank(a) - rank(b) || (toMs(a.started) || 0) - (toMs(b.started) || 0); });
-  running.sort(function (a, b) { return pipeIndex(b.stage) - pipeIndex(a.stage) || (toMs(a.started) || 0) - (toMs(b.started) || 0); });
-  finished.sort(function (a, b) { return (toMs(b.ended || b.started) || 0) - (toMs(a.ended || a.started) || 0); });
-
-  var view = boardView();
-  var h = '<main class="wrap page">' +
-    '<div class="bhead"><div class="bhead-l"><h1>Board</h1><ul class="summary" aria-label="Summary">' +
-      '<li><b>' + running.length + '</b> in progress</li>' +
-      '<li' + (waiting.length ? ' class="hot"' : '') + '><b>' + waiting.length + '</b> waiting on you</li>' +
-      '<li><b>' + merged + '</b> merged</li>' +
-      '<li' + (partial ? ' title="Some models have no price set, so this is a lower bound"' : '') + '><b>' + fmtCost(total) + '</b> spent' + (partial ? ' (partial)' : '') + '</li>' +
-      (tokens ? '<li title="' + esc(tokens.toLocaleString()) + ' tokens"><b>' + fmtTok(tokens) + '</b> tokens</li>' : '') +
-    '</ul></div>' +
+  return '<li><b>' + running + '</b> in progress</li>' +
+    '<li' + (waiting ? ' class="hot"' : '') + '><b>' + waiting + '</b> waiting on you</li>' +
+    '<li><b>' + merged + '</b> merged</li>' +
+    '<li' + (partial ? ' title="Some models have no price set, so this is a lower bound"' : '') + '><b>' + fmtCost(total) + '</b> spent' + (partial ? ' (partial)' : '') + '</li>' +
+    (tokens ? '<li title="' + esc(tokens.toLocaleString()) + ' tokens"><b>' + fmtTok(tokens) + '</b> tokens</li>' : '');
+}
+function boardFoundHTML(d) {
+  if (!d.words.length) return '';
+  return '<span>' + (d.jobs.length ? '<b>' + d.jobs.length + '</b> of ' + d.all.length + ' jobs match' : 'No job matches') +
+    ' <span class="mono">' + esc(app.boardQuery.trim()) + '</span></span>' +
+    '<button type="button" class="linkbtn" data-action="board-clear">Clear search</button>';
+}
+function boardBodyHTML(d) {
+  if (boardView() === 'board') return kanbanHTML(d.running, d.waiting, d.finished, d.words.length > 0);
+  var h = '';
+  if (d.waiting.length) {
+    h += boardSec('h-waiting', 'Needs you', d.waiting.length, 'warn', '<div class="list">' + d.waiting.map(waitingRow).join('') + '</div>');
+  }
+  h += boardSec('h-pipe', 'In progress', d.running.length, '', d.running.length
+    ? '<div class="list">' + d.running.map(activeRow).join('') + '</div>'
+    : '<p class="quiet">' + (d.words.length ? 'No job in progress matches the search.' : 'Nothing in progress. Label a GitHub issue <code>factory</code> and run the factory to start one.') + '</p>');
+  var shown = app.finishedAll || d.words.length ? d.finished : d.finished.slice(0, FINISHED_SHOWN);
+  h += boardSec('h-done', 'Finished', d.finished.length, '', d.finished.length
+    ? '<div class="list">' + shown.map(finishedRow).join('') + '</div>' +
+      (shown.length < d.finished.length ? '<button type="button" class="btn btn-sm more" data-action="show-finished">Show all ' + d.finished.length + '</button>' : '')
+    : '<p class="quiet">' + (d.words.length ? 'No finished job matches the search.' : 'No finished jobs yet.') + '</p>');
+  return h;
+}
+function boardHTML() {
+  var s = app.state;
+  if (!s) {
+    return '<main class="wrap"><p class="mute" role="status">' + (app.stateErr ? esc(app.stateErr) : 'Loading the board…') + '</p></main>';
+  }
+  var d = boardData(), view = boardView();
+  return '<main class="wrap page boardpage" id="board-root" data-view="' + view + '">' +
+    '<div class="bhead"><div class="bhead-l"><h1>Board</h1><ul class="summary" id="board-summary" aria-label="Summary">' + boardSummaryHTML(d.all) + '</ul></div>' +
+    '<div class="bhead-r"><div class="bsearch"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>' +
+      '<input id="board-q" class="field" type="search" value="' + esc(app.boardQuery || '') + '" placeholder="Search jobs" aria-label="Search jobs by title, issue, PR, stage, risk or area" autocomplete="off" spellcheck="false">' +
+      '<kbd aria-hidden="true">/</kbd></div>' +
     '<div class="seg" role="group" aria-label="View">' +
       '<button type="button" class="seg-b" id="view-board" data-action="set-view" data-view="board" aria-pressed="' + (view === 'board') + '">' + ICON.cols + '<span>Board</span></button>' +
       '<button type="button" class="seg-b" id="view-list" data-action="set-view" data-view="list" aria-pressed="' + (view === 'list') + '">' + ICON.list + '<span>List</span></button>' +
-    '</div></div>';
-
-  if (view === 'board') return h + kanbanHTML(running, waiting, finished) + '</main>';
-
-  if (waiting.length) {
-    h += boardSec('h-waiting', 'Needs you', waiting.length, 'warn', '<div class="list">' + waiting.map(waitingRow).join('') + '</div>');
+    '</div></div></div>' +
+    '<p class="bfound" id="board-found" role="status">' + boardFoundHTML(d) + '</p>' +
+    '<div class="board-body" id="board-body">' + boardBodyHTML(d) + '</div></main>';
+}
+/* Refresh the board in place: the search box keeps its text and caret, and every lane (or the
+   list) keeps its scroll position. A new view or a first visit draws it whole. */
+function renderBoard() {
+  var v = $('view'), root = $('board-root');
+  if (!v) return;
+  if (!root || root.getAttribute('data-view') !== boardView() || !app.state) {
+    withFocus(function () { v.innerHTML = boardHTML(); });
+    boardTop();
+    return;
   }
-  h += boardSec('h-pipe', 'In progress', running.length, '', running.length
-    ? '<div class="list">' + running.map(activeRow).join('') + '</div>'
-    : '<p class="quiet">Nothing in progress. Label a GitHub issue <code>factory</code> and run the factory to start one.</p>');
-  var shown = app.finishedAll ? finished : finished.slice(0, FINISHED_SHOWN);
-  h += boardSec('h-done', 'Finished', finished.length, '', finished.length
-    ? '<div class="list">' + shown.map(finishedRow).join('') + '</div>' +
-      (shown.length < finished.length ? '<button type="button" class="btn btn-sm more" data-action="show-finished">Show all ' + finished.length + '</button>' : '')
-    : '<p class="quiet">No finished jobs yet.</p>');
-  return h + '</main>';
+  var d = boardData(), body = $('board-body'), keep = {};
+  body.querySelectorAll('[data-scroll]').forEach(function (el) { keep[el.getAttribute('data-scroll')] = el.scrollTop; });
+  keep.body = body.scrollTop;
+  setHTML($('board-summary'), boardSummaryHTML(d.all));
+  setHTML($('board-found'), boardFoundHTML(d));
+  setHTML(body, boardBodyHTML(d));
+  body.querySelectorAll('[data-scroll]').forEach(function (el) { var k = keep[el.getAttribute('data-scroll')]; if (k) el.scrollTop = k; });
+  if (keep.body) body.scrollTop = keep.body;
+  boardTop();
+}
+/* Where the page starts below the header (and any bar in it): the board fills the rest. */
+function boardTop() {
+  var v = $('view');
+  if (v) document.documentElement.style.setProperty('--board-top', Math.max(0, v.getBoundingClientRect().top + window.scrollY) + 'px');
 }
 
 /* Board view: five columns that group the pipeline stages; each card names its exact stage. */
@@ -1303,12 +1516,12 @@ function setBoardView(v) {
   var b = $('view-' + app.boardView); if (b) b.focus();
 }
 
-function kanbanHTML(running, waiting, finished) {
+function kanbanHTML(running, waiting, finished, searching) {
   var all = running.concat(waiting).concat(finished);
   return '<div class="kanban" role="list" aria-label="Jobs by stage">' + LANES.map(function (lane) {
     var cards = all.filter(function (j) { return lane.stages.indexOf(j.stage) >= 0; });
     var extra = '';
-    if (lane.key === 'done' && !app.finishedAll && cards.length > FINISHED_SHOWN) {
+    if (lane.key === 'done' && !app.finishedAll && !searching && cards.length > FINISHED_SHOWN) {
       extra = '<button type="button" class="btn btn-sm more" data-action="show-finished">Show all ' + cards.length + '</button>';
       cards = cards.slice(0, FINISHED_SHOWN);
     }
@@ -1317,7 +1530,7 @@ function kanbanHTML(running, waiting, finished) {
       '<div class="lane-h"><h2 id="' + hid + '">' + esc(lane.name) + '</h2><span class="count' + (lane.key === 'you' && n ? ' warn' : '') + '">' + n +
       '<span class="visually-hidden"> jobs</span></span></div>' +
       '<p class="lane-hint">' + esc(lane.hint) + '</p>' +
-      '<div class="lane-cards">' + (cards.length ? cards.map(function (j) { return kanbanCard(j, lane.key); }).join('') : '<p class="lane-empty">Nothing here</p>') + extra + '</div>' +
+      '<div class="lane-cards" data-scroll="' + lane.key + '">' + (cards.length ? cards.map(function (j) { return kanbanCard(j, lane.key); }).join('') : '<p class="lane-empty">' + (searching ? 'No match' : 'Nothing here') + '</p>') + extra + '</div>' +
       '</section>';
   }).join('') + '</div>';
 }
@@ -2699,9 +2912,9 @@ function group(id, title, body, action, foot) {
   return '<section class="sgroup' + (WIDE_GROUPS.indexOf(id) >= 0 ? ' wide' : '') + '" aria-labelledby="' + id + '"><div class="sgroup-h"><h2 id="' + id + '">' + title + '</h2>' + (action || '') + '</div>' +
     body + (foot ? '<div class="sgroup-f">' + foot + '</div>' : '') + '</section>';
 }
-function srow(forId, label, help, control) {
+function srow(forId, label, help, control, full) {
   var lab = forId ? '<label class="lbl" for="' + forId + '">' + esc(label) + '</label>' : '<div class="lbl">' + esc(label) + '</div>';
-  return '<div class="srow"><div class="srow-l">' + lab + (help ? '<span class="help" id="' + (forId || idSafe(label)) + '-h">' + help + '</span>' : '') + '</div>' +
+  return '<div class="srow' + (full ? ' full' : '') + '"><div class="srow-l">' + lab + (help ? '<span class="help" id="' + (forId || idSafe(label)) + '-h">' + help + '</span>' : '') + '</div>' +
     '<div class="srow-c">' + control + '</div></div>';
 }
 function fieldId(path) { return 'f-' + path.replace(/[^A-Za-z0-9_-]/g, '-'); }
@@ -2875,8 +3088,8 @@ function stopPreflightPoll() { if (app.preflightTimer) { clearInterval(app.prefl
 
 function envSection() {
   var h = intro('Environment', 'Each job gets its own .env and database, so jobs never share data. Everything here is optional: a project without a database leaves it empty.');
-  h += group('h-envfile', 'Environment file', textRow('env.template', 'Template', 'A committed file copied into each job as <span class="mono">.env</span>. Local values only, no real secrets.', { mono: true, placeholder: '.env.factory' }));
-  h += group('h-envcmd', 'Commands',
+  h += group('h-envcmd', 'Environment and commands',
+    textRow('env.template', 'Template', 'A committed file copied into each job as <span class="mono">.env</span>. Local values only, no real secrets.', { mono: true, placeholder: '.env.factory' }) +
     textRow('env.db_create', 'Create database', 'When the job starts.', { mono: true }) +
     textRow('env.migrate', 'Migrate', 'After the database is created.', { mono: true }) +
     textRow('env.seed', 'Seed', 'Test users and data for the job.', { mono: true }) +
@@ -2896,18 +3109,24 @@ function reviewSection() {
     return srow(fieldId(p), a.label, a.help ? esc(a.help) : '', modelSelect(p, models[a.key]));
   }).join(''));
   var risks = uniq(RISKS.concat(Object.keys(routing)));
-  h += group('h-risk', 'By risk', risks.map(function (r) {
-    var row = obj(routing[r]), p = 'routing.' + r + '.';
-    var am = row.auto_merge === true, amId = fieldId(p + 'auto_merge');
-    var amCtl = r === 'high' && !am
-      ? '<label class="inline mute"><input type="checkbox" id="' + amId + '" disabled>Auto-merge: never for high risk</label>'
-      : '<label class="inline"><input type="checkbox" id="' + amId + '" data-bind="' + p + 'auto_merge" data-type="bool"' + (am ? ' checked' : '') + '>Auto-merge</label>';
-    var lr = row.light_review === true, lrCtl = r === 'high' ? '' :
-      '<label class="inline" title="UI changes get the UI reviewer only, not the UX reviewer too: one agent run less per round">' +
-      '<input type="checkbox" id="' + fieldId(p + 'light_review') + '" data-bind="' + p + 'light_review" data-type="bool"' + (lr ? ' checked' : '') + '>Light review</label>';
-    return srow('', cap(r) + ' risk', '', '<div class="row wrapflex" style="gap:12px 20px"><span class="inline"><span class="mute">Code reviewer</span>' +
-      modelSelect(p + 'code', row.code, 'Code reviewer for ' + r + ' risk') + '</span>' + amCtl + lrCtl + '</div>');
-  }).join(''), '', 'Auto-merge lets the approver merge PRs it approves. Light review saves one agent run per round on UI work: the UI reviewer checks the screens and the UX reviewer is skipped. Changes touching ' +
+  /* a small table: one row per risk, the columns spread over the card (stacked on a narrow card) */
+  h += group('h-risk', 'By risk', '<div class="risktbl" role="table" aria-label="Review and merge by risk">' +
+    '<div class="riskrow head" role="row"><span role="columnheader">Risk</span><span role="columnheader">Code reviewer</span>' +
+    '<span role="columnheader">Auto-merge</span><span role="columnheader">Light review</span></div>' +
+    risks.map(function (r) {
+      var row = obj(routing[r]), p = 'routing.' + r + '.';
+      var am = row.auto_merge === true, amId = fieldId(p + 'auto_merge');
+      var amCtl = r === 'high' && !am
+        ? '<label class="inline mute"><input type="checkbox" id="' + amId + '" disabled>Never for high risk</label>'
+        : '<label class="inline"><input type="checkbox" id="' + amId + '" data-bind="' + p + 'auto_merge" data-type="bool"' + (am ? ' checked' : '') + '>Merge on its own</label>';
+      var lr = row.light_review === true, lrCtl = r === 'high' ? '<span class="mute small">Every reviewer</span>' :
+        '<label class="inline" title="UI changes get the UI reviewer only, not the UX reviewer too: one agent run less per round">' +
+        '<input type="checkbox" id="' + fieldId(p + 'light_review') + '" data-bind="' + p + 'light_review" data-type="bool"' + (lr ? ' checked' : '') + '>UI reviewer only</label>';
+      return '<div class="riskrow" role="row"><strong role="rowheader">' + esc(cap(r)) + ' risk</strong>' +
+        '<span role="cell"><span class="risklbl">Code reviewer</span>' + modelSelect(p + 'code', row.code, 'Code reviewer for ' + r + ' risk') + '</span>' +
+        '<span role="cell"><span class="risklbl">Auto-merge</span>' + amCtl + '</span>' +
+        '<span role="cell"><span class="risklbl">Light review</span>' + lrCtl + '</span></div>';
+    }).join('') + '</div>', '', 'Auto-merge lets the approver merge PRs it approves. Light review saves one agent run per round on UI work: the UI reviewer checks the screens and the UX reviewer is skipped. Changes touching ' +
     esc(arr(c.always_human_surfaces).join(', ') || 'nothing in particular') + ' always wait for you, whatever the risk.');
   return h;
 }
@@ -2956,9 +3175,9 @@ function runnerSection() {
     }).join('') + '</div></details>';
   h += group('h-which', 'Which tool runs the agents',
     selectRow('runner.harness', 'Default tool', 'Runs every agent unless it has its own tool below.', nameOpts, 'str', ' data-rerender="1"') +
-    srow('', 'Per agent', '', perRole) +
     textRow('runner.agent_timeout_minutes', 'Agent timeout', 'Minutes, 1 to 480. A longer-running agent is stopped.', { input: 'number', type: 'int', min: 1, max: 480, step: 1, short: true }) +
-    textRow('runner.poll_seconds', 'Check GitHub every', 'Seconds, 15 to 3600. How often a running runner looks for answers to intake questions, merges and new issues. Your own actions here are seen within seconds.', { input: 'number', type: 'int', min: 15, max: 3600, step: 1, short: true }));
+    textRow('runner.poll_seconds', 'Check GitHub every', 'Seconds, 15 to 3600. How often a running runner looks for answers to intake questions, merges and new issues. Your own actions here are seen within seconds.', { input: 'number', type: 'int', min: 15, max: 3600, step: 1, short: true }) +
+    srow('', 'Per agent', '', perRole, true));
   h += names.map(function (n) { return harnessCard(n, obj(hs[n]), inUse.indexOf(n) >= 0); }).join('');
   h += '<div><button type="button" class="btn btn-sm" id="btn-add-harness" data-action="add-harness">+ Add agent tool</button></div>';
   return h;
@@ -2989,9 +3208,9 @@ function harnessCard(name, hc, used) {
     '</div></details>';
   return group(hid, title,
     srow(cmdId, 'Command', 'Placeholders: <span class="ph"><code>{MODEL_FLAG}</code><code>{TOOLS}</code><code>{PROMPT_FILE}</code></span>', inputCtl(p + 'cmd', { mono: true }, cmdId + '-h') +
-      (promptWarn ? '<div class="warn-text" role="note">The prompt is passed as a file, so the command must use {PROMPT_FILE}.</div>' : '')) +
-    srow('', 'Models', 'Model name for each tier. Empty = the tool\'s default model.', modelsCtl) +
-    srow('', 'Checked', '', switchCtl(p + 'verified', 'I checked this command against the tool\'s <span class="mono">--help</span>')) +
+      (promptWarn ? '<div class="warn-text" role="note">The prompt is passed as a file, so the command must use {PROMPT_FILE}.</div>' : '') +
+      switchCtl(p + 'verified', 'I checked this command against the tool\'s <span class="mono">--help</span>'), true) +
+    srow('', 'Models', 'Model name for each tier. Empty = the tool\'s default model.', modelsCtl, true) +
     '<div class="srow single">' + adv + '</div>');
 }
 
@@ -3096,8 +3315,64 @@ function priceRowHTML(model, p) {
       '<button type="button" class="btn btn-sm" data-action="price-find" title="Search the public price lists for this model" aria-label="Find the price for ' + esc(who) + '">Find</button></span></div>' +
     cell('input', 'Input', '0.00') + cell('cache_read', 'Cached input', 'as input') + cell('output', 'Output', '0.00') +
     '<button type="button" class="icon-btn prm" data-action="remove-price" aria-label="Remove the price for ' + esc(who) + '">✕</button>' +
-    priceMetaHTML(p) + '</div>';
+    priceMetaHTML(p) + hoursHTML(p, who) + '</div>';
 }
+/* Hours with a different price: e.g. a provider's peak hours. Times are UTC, like the schedule in config.json. */
+var HOUR_DAYS = [['mon,tue,wed,thu,fri', 'Mon–Fri'], ['mon,tue,wed,thu,fri,sat,sun', 'Every day'], ['sat,sun', 'Sat–Sun']];
+var HOUR_TIME = /^([01]\d|2[0-3]):[0-5]\d$|^24:00$/;
+var HOUR_KEYS = ['input', 'cache_read', 'output'];
+function hourRowHTML(w, who) {
+  w = obj(w);
+  var days = arr(w.days).join(',') || HOUR_DAYS[0][0], opts = HOUR_DAYS.slice();
+  if (!opts.some(function (o) { return o[0] === days; })) opts.push([days, daysText(w.days)]);
+  function cell(key, label, ph, mode) {
+    var v = w[key];
+    return '<label class="hcell"><span class="hlbl">' + label + '</span><input class="field mono" data-hour="' + key + '" value="' + esc(v === undefined || v === null ? '' : v) + '" placeholder="' + ph + '"' +
+      (mode === 'time' ? ' type="text" inputmode="numeric" maxlength="5" spellcheck="false" autocomplete="off"' : ' type="number" min="0" step="any" inputmode="decimal"') +
+      ' aria-label="' + esc(label + ', ' + (mode === 'time' ? 'UTC time' : 'USD per million tokens') + ', for ' + who) + '"></label>';
+  }
+  return '<li class="hrow" data-hour-row="1">' +
+    '<label class="hcell"><span class="hlbl">Days</span><select class="field" data-hour="days" aria-label="' + esc('Days, for ' + who) + '">' +
+      opts.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === days ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select></label>' +
+    cell('from', 'From (UTC)', '01:00', 'time') + cell('to', 'To (UTC)', '04:00', 'time') +
+    cell('input', 'Input', 'as above') + cell('cache_read', 'Cached input', 'as above') + cell('output', 'Output', 'as above') +
+    '<button type="button" class="icon-btn hrm" data-action="price-hours-remove" aria-label="' + esc('Remove these hours for ' + who) + '">✕</button></li>';
+}
+function hoursHTML(p, who) {
+  var ws = arr(obj(p).schedule);
+  return '<details class="phours"><summary>Different price at set hours' + (ws.length ? ' (' + ws.length + ')' : '') + '</summary>' +
+    '<p class="help small">For providers that charge more, or less, at some hours. Times are UTC; a window may run past midnight. A blank price uses the one above, which applies at every other hour.</p>' +
+    '<ul class="hlist" role="list">' + ws.map(function (w) { return hourRowHTML(w, who); }).join('') + '</ul>' +
+    '<button type="button" class="btn btn-sm" data-action="price-hours-add">+ Add hours</button></details>';
+}
+/* A window as the editor shows it: what decides whether a list's price was changed by hand */
+function hourKey(w) {
+  w = obj(w);
+  var k = { days: arr(w.days).join(','), from: str(w.from), to: str(w.to) };
+  HOUR_KEYS.forEach(function (x) { if (num(w[x]) !== null) k[x] = w[x]; });
+  return JSON.stringify(k);
+}
+function readHours(row) {
+  var out = [];
+  row.querySelectorAll('[data-hour-row]').forEach(function (h) {
+    var get = function (k) { var el = h.querySelector('[data-hour="' + k + '"]'); return el ? str(el.value).trim() : ''; };
+    var mark = function (k, bad) { var el = h.querySelector('[data-hour="' + k + '"]'); if (!el) return; if (bad) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid'); };
+    var w = { days: get('days').split(','), from: get('from'), to: get('to') }, ok = true;
+    ['from', 'to'].forEach(function (k) {
+      var bad = w[k] !== '' && !HOUR_TIME.test(w[k]);
+      mark(k, bad);
+      if (!HOUR_TIME.test(w[k])) ok = false;
+    });
+    HOUR_KEYS.forEach(function (k) {
+      var s = get(k), v = Number(s), bad = s !== '' && (!isFinite(v) || v < 0);
+      mark(k, bad);
+      if (s !== '' && !bad) w[k] = v;
+    });
+    if (ok && HOUR_KEYS.some(function (k) { return k in w; })) out.push(w);  /* a window with no price changes nothing */
+  });
+  return out;
+}
+
 function pricesGroup() {
   var prices = obj(app.draft.prices_usd_per_mtok), names = Object.keys(prices);
   var seen = seenUnpriced();
@@ -3108,7 +3383,7 @@ function pricesGroup() {
   var acts = '<div class="row" style="gap:8px">' + (linked ? '<button type="button" class="btn btn-sm" id="btn-refresh-prices" data-action="prices-refresh" title="Read the newest prices from the lists they came from">Refresh prices</button>' : '') +
     '<button type="button" class="btn btn-sm btn-primary" id="btn-add-price" data-action="add-price">+ Add price</button></div>';
   return group('h-prices', 'Prices <span class="count">' + names.length + '</span>',
-    '<div class="srow single"><p class="help">USD per <b>million</b> tokens. <b>Find</b> searches two public price lists (OpenRouter and LiteLLM: thousands of models from every major provider) and fills a row in, with the hours when a model costs more. Pick the entry whose prices match your provider\'s price page: the same model costs different amounts at different providers. Jobs are priced turn by turn, at the price of that hour. Claude Code reports its own cost, so its models need no price. Use the model name the job page shows.</p>' + hint + '</div>' +
+    '<div class="srow single"><p class="help">USD per <b>million</b> tokens. <b>Find</b> searches two public price lists (OpenRouter and LiteLLM: thousands of models from every major provider) and fills a row in, with the hours when a model costs more (from OpenRouter, or the provider\'s own price page for DeepSeek). If your provider charges differently by the hour, add the hours under the row. Pick the entry whose prices match your provider\'s price page: the same model costs different amounts at different providers. Jobs are priced turn by turn, at the price of that hour. Claude Code reports its own cost, so its models need no price. Use the model name the job page shows.</p>' + hint + '</div>' +
     '<div class="prices">' +
       '<div class="prow head" aria-hidden="true"><span>Model</span><span>Input</span><span>Cached input</span><span>Output</span><span></span></div>' +
       '<div id="price-rows" role="list" aria-label="Prices per model">' + names.map(function (n) { return priceRowHTML(n, prices[n]); }).join('') + '</div>' +
@@ -3156,6 +3431,7 @@ function runPriceSearch(refresh) {
         (arr(e.schedule).length ? chip('peak hours', 'warn', 'sm') : '') + '</div>' +
         '<div class="small">' + esc(priceTriple(e)) + '</div>' +
         (arr(e.schedule).length ? '<div class="small mute">' + esc(scheduleText(e)) + '</div>' : '') +
+        (e.hours_from ? '<div class="small mute">Hours from the provider\'s price page (' + esc(e.hours_from.replace(/^https?:\/\//, '')) + ', checked ' + esc(e.hours_checked || '') + '); the list itself has one price.</div>' : '') +
         '</div><button type="button" class="btn btn-sm" data-action="price-use" data-i="' + i + '">Use</button></li>';
     }).join('') + '</ul>' + foot;
   });
@@ -3232,7 +3508,7 @@ function alertsGroupHTML() {
   return '<div class="sgroup-h"><h2 id="h-alerts">Alerts</h2><button type="button" class="btn btn-sm btn-primary" data-action="alerts-save"' + (app.alertCfg ? '' : ' disabled') + '>Save alerts</button></div>' +
     '<div class="srow"><div class="srow-l"><div class="lbl">Alert me for</div><span class="help">Both the browser and the webhook use this list.</span></div><div class="srow-c">' + events + '</div></div>' +
     '<div class="srow"><div class="srow-l"><div class="lbl">Browser notifications</div><span class="help">While this dashboard is open in a tab, even in the background. Each browser turns it on for itself.</span></div><div class="srow-c">' + browser + '</div></div>' +
-    '<div class="srow"><div class="srow-l"><div class="lbl">Webhook</div><span class="help">Slack, Discord, or anything that takes a JSON POST. It also reaches you when the dashboard is closed. Kept on this machine only (factory/jobs/_alerts/), never in config.json.</span></div><div class="srow-c">' + hook + '</div></div>' +
+    '<div class="srow full"><div class="srow-l"><div class="lbl">Webhook</div><span class="help">Slack, Discord, or anything that takes a JSON POST. It also reaches you when the dashboard is closed. Kept on this machine only (factory/jobs/_alerts/), never in config.json.</span></div><div class="srow-c">' + hook + '</div></div>' +
     '<div class="sgroup-f" id="alerts-msg" role="status"></div>';
 }
 function renderAlertsGroup(msg, kind) {
@@ -3320,10 +3596,14 @@ function readPrices() {
       if (v === null) delete p[k]; else p[k] = v;
     });
     if (num(p.input) === null || num(p.output) === null) return;  /* saved once input and output are both set */
-    var was = obj(old[model]);
-    if (was.source && ['input', 'cache_read', 'output'].some(function (k) { return was[k] !== p[k]; })) {
-      /* edited by hand: now the user's own flat price, no longer tied to a list or its hours */
-      delete p.source; delete p.updated; delete p.schedule;
+    var was = obj(old[model]), wasHours = arr(was.schedule);
+    /* windows left as they were keep their saved form (and any extra keys), so nothing looks edited */
+    var hours = readHours(row).map(function (w, i) { return wasHours[i] && hourKey(wasHours[i]) === hourKey(w) ? wasHours[i] : w; });
+    if (hours.length) p.schedule = hours; else delete p.schedule;
+    if (was.source && (['input', 'cache_read', 'output'].some(function (k) { return was[k] !== p[k]; }) ||
+        wasHours.map(hourKey).join('|') !== hours.map(hourKey).join('|'))) {
+      /* edited by hand: now the user's own price, which Refresh leaves alone */
+      delete p.source; delete p.updated;
       var meta = row.querySelector('.pmeta');
       if (meta) meta.innerHTML = 'Your own price';
     }
@@ -3478,6 +3758,18 @@ function onAction(action, el, ev) {
     case 'job-ctl': jobControl(el.getAttribute('data-ctl')); break;
     case 'toggle-theme': toggleTheme(); break;
     case 'show-finished': app.finishedAll = true; renderView(); break;
+    case 'stats-range': setStatsRange(el.getAttribute('data-range')); break;
+    case 'viz-table':
+      app.vizTable = obj(app.vizTable);
+      app.vizTable[el.getAttribute('data-key')] = !app.vizTable[el.getAttribute('data-key')];
+      renderStats();
+      var vb = document.querySelector('[data-action="viz-table"][data-key="' + el.getAttribute('data-key') + '"]'); if (vb) vb.focus();
+      break;
+    case 'board-clear':
+      app.boardQuery = '';
+      var bq = $('board-q'); if (bq) { bq.value = ''; bq.focus(); }
+      renderBoard();
+      break;
     case 'set-view': setBoardView(el.getAttribute('data-view')); break;
     case 'alerts-save': case 'alerts-remove': case 'alerts-test': case 'alerts-browser': alertAction(action, el); break;
     case 'price-find':
@@ -3547,6 +3839,19 @@ function onAction(action, el, ev) {
         el.remove();
         if (hintRow && !hintRow.querySelector('[data-action="add-price"]')) hintRow.remove();
       }
+      break;
+    case 'price-hours-add':
+      var hlist = el.closest('.phours') && el.closest('.phours').querySelector('.hlist');
+      var hwho = str(el.closest('[data-price-row]').querySelector('[data-price="model"]').value).trim() || 'the new model';
+      if (hlist) {
+        hlist.insertAdjacentHTML('beforeend', hourRowHTML({ days: ['mon', 'tue', 'wed', 'thu', 'fri'] }, hwho));
+        var hf = hlist.lastElementChild.querySelector('[data-hour="from"]'); if (hf) hf.focus();
+      }
+      break;
+    case 'price-hours-remove':
+      var hrow = el.closest('[data-hour-row]'), hbox = el.closest('.phours');
+      if (hrow) { hrow.remove(); readPrices(); }
+      var hadd = hbox && hbox.querySelector('[data-action="price-hours-add"]'); if (hadd) hadd.focus();
       break;
     case 'remove-price':
       var prow = el.closest('[data-price-row]');
@@ -3647,12 +3952,526 @@ function focusTestCard() {
   var hh = $('h-test'); if (hh) hh.focus({ preventScroll: true });
 }
 
+/* ------------------------------------------------------------------ dashboard (statistics) */
+/* Worked out in the browser from /api/state, which the page already loads every few seconds:
+   no new request, no agent run. Charts are SVG drawn at their card's real width (sharp text at
+   any size) and are redrawn only when their data or width changes. */
+
+var RANGE_KEY = 'auto-factory-stats-range';
+var RANGES = [{ key: '7', label: '7 days', days: 7 }, { key: '30', label: '30 days', days: 30 }, { key: '90', label: '90 days', days: 90 }, { key: 'all', label: 'All', days: 0 }];
+var DAY_MS = 86400000;
+var ROLE_GROUPS = [
+  { key: 'impl', name: 'Implementer', cls: 'c1', roles: ['implementer'] },
+  { key: 'rev', name: 'Reviewers', cls: 'c2', match: /^reviewer/ },
+  { key: 'plan', name: 'Intake and spec', cls: 'c3', roles: ['intake', 'spec-writer'] },
+  { key: 'appr', name: 'Approver', cls: 'c4', roles: ['approver'] }
+];
+
+function statsRange() {
+  if (app.statsRange) return app.statsRange;
+  var v = null;
+  try { v = window.localStorage.getItem(RANGE_KEY); } catch (e) { /* storage blocked */ }
+  return (app.statsRange = RANGES.some(function (r) { return r.key === v; }) ? v : '30');
+}
+function setStatsRange(v) {
+  app.statsRange = v;
+  try { window.localStorage.setItem(RANGE_KEY, v); } catch (e) { /* storage blocked: lasts for this page only */ }
+  renderStats();
+  var b = $('rng-' + v); if (b) b.focus();
+}
+function dayKey(ms) { var d = new Date(ms); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function dayLabel(key) { var p = key.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString([], { month: 'short', day: 'numeric' }); }
+function quantile(a, q) {
+  if (!a.length) return null;
+  var s = a.slice().sort(function (x, y) { return x - y; }), pos = (s.length - 1) * q, lo = Math.floor(pos), hi = Math.ceil(pos);
+  return s[lo] + (s[hi] - s[lo]) * (pos - lo);
+}
+function sum(a) { return a.reduce(function (x, y) { return x + y; }, 0); }
+function jobUsd(j) { var c = obj(j.cost); return num(c.exact_usd) !== null ? num(c.exact_usd) : num(c.usd) || 0; }
+function roleGroup(role) {
+  for (var i = 0; i < ROLE_GROUPS.length; i++) {
+    var g = ROLE_GROUPS[i];
+    if ((g.roles && g.roles.indexOf(role) >= 0) || (g.match && g.match.test(role))) return g;
+  }
+  return ROLE_GROUPS[1];
+}
+function fmtMoney(v) { v = num(v); return v === null ? '—' : v >= 100 ? '$' + Math.round(v) : fmtCost(v); }
+
+/* ---- the numbers ---- */
+
+function statsData() {
+  var range = RANGES.filter(function (r) { return r.key === statsRange(); })[0], now = Date.now();
+  var from = range.days ? now - range.days * DAY_MS : -Infinity;
+  var all = jobsList();
+  var jobs = all.filter(function (j) { var t = toMs(j.started); return isFinite(t) ? t >= from : !range.days; });
+  var prices = obj(obj(app.state && app.state.config).prices_usd_per_mtok);
+  var d = { range: range, all: all, jobs: jobs, merged: 0, rejected: 0, waiting: 0, running: 0, usd: 0, reported: 0, estimated: 0,
+    tokens: 0, input: 0, cached: 0, output: 0, saved: 0, savedKnown: false, models: {}, stages: {}, waits: { total: 0, n: 0 }, days: {},
+    perJob: [], mergeMs: [] };
+  jobs.forEach(function (j) {
+    if (j.stage === 'merged') d.merged++;
+    else if (j.stage === 'rejected') d.rejected++;
+    else if (WAITING.indexOf(j.stage) >= 0) d.waiting++;
+    else d.running++;
+    var c = obj(j.cost), tk = obj(c.tokens), usd = jobUsd(j);
+    d.usd += usd; d.reported += num(c.reported_usd) || 0; d.estimated += num(c.estimated_usd) || 0;
+    d.tokens += num(tk.total) || 0; d.input += num(tk.input) || 0; d.cached += num(tk.cached) || 0; d.output += num(tk.output) || 0;
+    var groups = {}, ags = obj(c.agents);
+    Object.keys(ags).forEach(function (role) {
+      var a = obj(ags[role]), g = roleGroup(role);
+      groups[g.key] = (groups[g.key] || 0) + (num(a.tokens) || 0);
+      var mk = str(a.model) || 'not reported', m = d.models[mk] = d.models[mk] || { tokens: 0, usd: 0, runs: 0 };
+      m.tokens += num(a.tokens) || 0; m.usd += num(a.usd) || 0; m.runs += num(a.runs) || 0;
+      var p = usagePrice(prices, a.model);  /* what the cache saved: cached input at the input price minus what it cost */
+      if (p && num(a.cached)) {
+        d.saved += num(a.cached) * ((num(p.input) || 0) - (num(p.cache_read) !== null ? num(p.cache_read) : num(p.input) || 0)) / 1e6;
+        d.savedKnown = true;
+      }
+    });
+    var t0 = toMs(j.started), t1 = toMs(j.ended);
+    if (isFinite(t0)) {
+      var dk = dayKey(t0), day = d.days[dk] = d.days[dk] || { started: 0, merged: 0, usd: 0, tokens: 0 };
+      day.started++; day.usd += usd; day.tokens += num(tk.total) || 0;
+      if (j.stage === 'merged') day.merged++;
+    }
+    if (j.stage === 'merged' && isFinite(t0) && isFinite(t1) && t1 > t0) d.mergeMs.push(t1 - t0);
+    if (num(tk.total) || usd) d.perJob.push({ j: j, usd: usd, tokens: num(tk.total) || 0, groups: groups });
+    /* time in each stage, from the job's history of moves */
+    var hist = arr(j.history).filter(function (h) { return h && isFinite(toMs(h.at)); });
+    var enter = t0, stage = hist.length ? hist[0].from : null;
+    hist.forEach(function (h) {
+      var at = toMs(h.at);
+      if (stage && isFinite(enter) && at >= enter) {
+        if (WAITING.indexOf(stage) >= 0) { d.waits.total += at - enter; d.waits.n++; }
+        else { var s = d.stages[stage] = d.stages[stage] || { total: 0, n: 0, max: 0 }; s.total += at - enter; s.n++; s.max = Math.max(s.max, at - enter); }
+      }
+      stage = h.to; enter = at;
+    });
+  });
+  return d;
+}
+function usagePrice(prices, model) {
+  if (!model) return null;
+  if (prices[model]) return prices[model];
+  var k = Object.keys(prices).filter(function (x) { return str(model).indexOf(x) === 0; })[0];
+  return k ? prices[k] : null;
+}
+
+/* What a task usually takes, from every merged job (not only this range), and what is still to come. */
+function forecast() {
+  var all = jobsList(), merged = all.filter(function (j) { return j.stage === 'merged'; });
+  var costs = merged.map(jobUsd), toks = merged.map(function (j) { return jobTokens(j) || 0; });
+  var durs = merged.map(function (j) { return toMs(j.ended) - toMs(j.started); }).filter(function (x) { return isFinite(x) && x > 0; });
+  var rounds = merged.map(function (j) { return num(j.round) || 0; }).filter(Boolean);
+  var n = merged.length, few = n < 4;
+  var f = { n: n, cost: { mid: quantile(costs, 0.5), lo: quantile(costs, few ? 0 : 0.25), hi: quantile(costs, few ? 1 : 0.75) },
+    tokens: { mid: quantile(toks, 0.5), lo: quantile(toks, few ? 0 : 0.25), hi: quantile(toks, few ? 1 : 0.75) },
+    dur: quantile(durs, 0.5), rounds: rounds.length ? sum(rounds) / rounds.length : null, few: few, byRisk: {} };
+  ['low', 'medium', 'high'].forEach(function (r) {
+    var cs = merged.filter(function (j) { return riskOf(j) === r; }).map(jobUsd);
+    if (cs.length >= 2) f.byRisk[r] = { n: cs.length, mid: quantile(cs, 0.5) };
+  });
+  /* open jobs: what each typically costs in all, minus what it has spent */
+  var open = all.filter(function (j) { return TERMINAL.indexOf(j.stage) < 0; });
+  f.open = { n: open.length, spent: 0, more: 0, moreTokens: 0 };
+  open.forEach(function (j) {
+    var typical = obj(f.byRisk[riskOf(j)]).mid !== undefined ? f.byRisk[riskOf(j)].mid : f.cost.mid;
+    var spent = jobUsd(j);
+    f.open.spent += spent;
+    if (typical !== null) f.open.more += Math.max(0, typical - spent);
+    if (f.tokens.mid !== null) f.open.moreTokens += Math.max(0, f.tokens.mid - (jobTokens(j) || 0));
+  });
+  /* pace: jobs started per week over the last 4 weeks (or since the first job, if sooner) */
+  var starts = all.map(function (j) { return toMs(j.started); }).filter(isFinite), now = Date.now();
+  var since = Math.max(now - 28 * DAY_MS, starts.length ? Math.min.apply(null, starts) : now);
+  var weeks = Math.max(1, (now - since) / (7 * DAY_MS));
+  f.perWeek = starts.filter(function (t) { return t >= since; }).length / weeks;
+  return f;
+}
+
+/* ---- markup pieces ---- */
+
+function statTile(label, value, sub, spark, title) {
+  return '<div class="stile"' + (title ? ' title="' + esc(title) + '"' : '') + '><div class="stile-l">' + esc(label) + '</div>' +
+    '<div class="stile-v">' + value + '</div>' + (sub ? '<div class="stile-s">' + sub + '</div>' : '') +
+    (spark ? chartBox(spark, 30) : '') + '</div>';
+}
+/* a placeholder the chart is drawn into after the markup is in the page (it needs the real width) */
+function chartBox(spec, height) {
+  app.charts = app.charts || {};
+  var key = 'ch' + (Object.keys(app.charts).length + 1);
+  app.charts[key] = spec;
+  var sig = JSON.stringify(spec).length + ':' + hashStr(JSON.stringify(spec));
+  return '<div class="vchart" data-chart="' + key + '" data-sig="' + sig + '" style="height:' + height + 'px"></div>';
+}
+function hashStr(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+function vizCard(key, title, sub, body, table, wide) {
+  var asTable = !!obj(app.vizTable)[key];
+  return '<section class="vcard' + (wide ? ' wide' : '') + '" aria-labelledby="vh-' + key + '"><div class="vcard-h"><div><h2 id="vh-' + key + '">' + esc(title) + '</h2>' +
+    (sub ? '<p class="vcard-sub">' + sub + '</p>' : '') + '</div>' +
+    (table ? '<button type="button" class="btn btn-sm" data-action="viz-table" data-key="' + key + '" aria-pressed="' + asTable + '">' + (asTable ? 'Chart' : 'Table') + '</button>' : '') + '</div>' +
+    '<div class="vcard-b">' + (asTable && table ? table : body) + '</div></section>';
+}
+function vizTableHTML(head, rows) {
+  if (!rows.length) return '<p class="quiet">Nothing in this range.</p>';
+  return '<div class="vtable-w"><table class="vtable"><thead><tr>' + head.map(function (h, i) { return '<th scope="col"' + (i ? ' class="num"' : '') + '>' + esc(h) + '</th>'; }).join('') +
+    '</tr></thead><tbody>' + rows.map(function (r) {
+      return '<tr>' + r.map(function (c, i) { return i ? '<td class="num">' + esc(c) + '</td>' : '<th scope="row">' + esc(c) + '</th>'; }).join('') + '</tr>';
+    }).join('') + '</tbody></table></div>';
+}
+function legendHTML(items) {
+  return '<ul class="vlegend">' + items.map(function (p) { return '<li><i class="' + p.cls + '" aria-hidden="true"></i>' + esc(p.name) + (p.value !== undefined ? ' <span class="mute">' + esc(p.value) + '</span>' : '') + '</li>'; }).join('') + '</ul>';
+}
+function tipAttrs(value, lines) {
+  return ' tabindex="0" data-tip-v="' + esc(value) + '" data-tip-l="' + esc(lines.filter(Boolean).join('\n')) + '"';
+}
+function segBarHTML(parts, total) {
+  if (!total) return '<p class="quiet">No jobs in this range.</p>';
+  var shown = parts.filter(function (p) { return p.value > 0; });
+  return '<div class="segbar" role="img" aria-label="' + esc(shown.map(function (p) { return p.name + ' ' + p.value; }).join(', ')) + '">' +
+    shown.map(function (p) {
+      var share = Math.round(100 * p.value / total);
+      return '<span class="vseg ' + p.cls + '" style="flex:' + p.value + ' 1 0"' + tipAttrs(p.value + ' (' + share + '%)', [p.name]) + '>' + (share >= 8 ? '<b>' + share + '%</b>' : '') + '</span>';
+    }).join('') + '</div>' + legendHTML(parts.map(function (p) { return { name: p.name, cls: p.cls, value: String(p.value) }; }));
+}
+/* share meters: a name, a light track of the whole and the part filled, the figure */
+function metersHTML(items, total, fmt) {
+  if (!items.length) return '<p class="quiet">Nothing in this range.</p>';
+  return '<ul class="meters">' + items.map(function (x) {
+    var pct = total ? 100 * x.value / total : 0;
+    return '<li><span class="meter-n">' + esc(x.name) + '</span><span class="meter-t"' + tipAttrs(fmt(x.value) + ' · ' + Math.round(pct) + '%', [x.name].concat(x.tip || [])) + '><i style="width:' + Math.max(pct ? 1.5 : 0, pct).toFixed(2) + '%"></i></span>' +
+      '<span class="meter-v">' + esc(fmt(x.value)) + ' <span class="mute">' + Math.round(pct) + '%</span></span></li>';
+  }).join('') + '</ul>';
+}
+
+/* ---- the page ---- */
+
+function statsBodyHTML() {
+  app.charts = {};
+  if (!jobsList().length) return '<div class="emptystate"><h2>No jobs yet</h2><p class="mute">Statistics and estimates appear once the factory has worked on an issue.</p></div>';
+  var d = statsData(), f = forecast(), n = d.jobs.length, finished = d.merged + d.rejected;
+  var estOnly = d.estimated > 0 && !d.reported, approx = estOnly ? '≈' : '';
+  var cachedPct = d.input ? Math.round(100 * d.cached / d.input) : null;
+
+  /* daily series for the range (weekly over a long span) */
+  var keys = Object.keys(d.days).sort(), points = [];
+  if (keys.length || d.range.days) {
+    var first = d.range.days ? Date.now() - (d.range.days - 1) * DAY_MS : toMs(keys[0] + 'T00:00:00');
+    var span = Math.ceil((Date.now() - first) / DAY_MS) + 1, weekly = span > 62;
+    var base = new Date(first); base.setHours(0, 0, 0, 0);
+    for (var i = 0; i < span; i += weekly ? 7 : 1) {
+      var agg = { started: 0, merged: 0, usd: 0, tokens: 0 }, sk = dayKey(base.getTime() + i * DAY_MS);
+      for (var k = 0; k < (weekly ? 7 : 1); k++) {
+        var dd = d.days[dayKey(base.getTime() + (i + k) * DAY_MS)];
+        if (dd) { agg.started += dd.started; agg.merged += dd.merged; agg.usd += dd.usd; agg.tokens += dd.tokens; }
+      }
+      points.push({ key: sk, name: (weekly ? 'Week of ' : '') + dayLabel(sk), agg: agg });
+    }
+  }
+  var spark = function (field) { return { type: 'spark', values: points.slice(-30).map(function (p) { return p.agg[field]; }) }; };
+
+  var h = '<div class="stiles">' +
+    statTile('Jobs', String(n), d.running + ' in progress · ' + d.waiting + ' waiting', spark('started')) +
+    statTile('Merged', String(d.merged), finished ? Math.round(100 * d.merged / finished) + '% of finished jobs' : 'none finished yet', spark('merged')) +
+    statTile('Spent', approx + fmtMoney(d.usd), d.merged ? fmtCost(d.usd / d.merged) + ' per merged job' : '', spark('usd'),
+      estOnly ? 'Estimated from the tokens and Settings → Prices' : '') +
+    statTile('Tokens', fmtTok(d.tokens), cachedPct !== null ? cachedPct + '% of input cached' : '', spark('tokens'), d.tokens.toLocaleString() + ' tokens') +
+    statTile('Cache saved', d.savedKnown ? '≈' + fmtMoney(d.saved) : '—', d.savedKnown ? 'cached input vs full input price' : 'set prices to see it') +
+    statTile('Time to merge', d.mergeMs.length ? fmtDur(quantile(d.mergeMs, 0.5)) : '—', 'median, issue to merge') +
+  '</div>';
+
+  /* ---- forecast ---- */
+  var whatN = Math.max(1, Math.min(999, parseInt(app.whatIf, 10) || 10));
+  var fc;
+  if (!f.n) {
+    fc = '<p class="quiet">Estimates start after the first merged job: they come from what finished jobs really cost.</p>';
+  } else {
+    var range = function (o, fmt) { return o.lo !== null && o.hi !== null && o.hi > o.lo ? fmt(o.lo) + '–' + fmt(o.hi) : ''; };
+    var risk = Object.keys(f.byRisk).map(function (r) { return r + ' risk ' + fmtCost(f.byRisk[r].mid) + ' (' + f.byRisk[r].n + ')'; }).join(' · ');
+    var month = f.perWeek * 30 / 7;
+    fc = '<div class="fgrid">' +
+      '<div class="fblock"><div class="fhead">A typical task</div>' +
+        '<div class="fbig">' + approx + fmtCost(f.cost.mid) + '</div>' +
+        '<div class="fsub">' + (range(f.cost, fmtCost) ? 'usually ' + range(f.cost, fmtCost) + ' · ' : '') + fmtTok(f.tokens.mid) + ' tokens</div>' +
+        '<div class="fsub">' + (f.dur ? fmtDur(f.dur) + ' to merge' : '') + (f.rounds ? ' · ' + f.rounds.toFixed(1) + ' rounds' : '') + '</div>' +
+        (risk ? '<div class="fsub mute">' + esc(risk) + '</div>' : '') + '</div>' +
+      '<div class="fblock"><div class="fhead">Open jobs to finish</div>' +
+        '<div class="fbig">' + (f.open.n ? '≈' + fmtMoney(f.open.more) + ' more' : '—') + '</div>' +
+        '<div class="fsub">' + (f.open.n ? plural(f.open.n, 'open job') + ' · ' + fmtMoney(f.open.spent) + ' spent so far · ≈' + fmtTok(f.open.moreTokens) + ' tokens to go' : 'No open jobs right now') + '</div></div>' +
+      '<div class="fblock"><div class="fhead"><label for="whatif">Next</label> <input id="whatif" class="field" type="text" inputmode="numeric" maxlength="3" value="' + esc(String(app.whatIf || whatN)) + '" aria-label="Number of upcoming tasks"> tasks</div>' +
+        '<div class="fbig">≈' + fmtMoney(whatN * f.cost.mid) + '</div>' +
+        '<div class="fsub">' + (range(f.cost, function (v) { return fmtMoney(v * whatN); }) ? 'likely ' + range({ lo: f.cost.lo * whatN, hi: f.cost.hi * whatN }, fmtMoney) + ' · ' : '') + '≈' + fmtTok(whatN * f.tokens.mid) + ' tokens</div></div>' +
+      '<div class="fblock"><div class="fhead">Next 30 days at your pace</div>' +
+        '<div class="fbig">≈' + fmtMoney(month * f.cost.mid) + '</div>' +
+        '<div class="fsub">' + (f.perWeek ? f.perWeek.toFixed(1) + ' tasks a week → ≈' + Math.round(month) + ' tasks' : 'no recent tasks') + ' · ≈' + fmtTok(month * f.tokens.mid) + ' tokens</div></div>' +
+    '</div>';
+    /* cumulative spend in the range, then 30 days projected at the pace (a band from the usual range) */
+    var cum = 0, actual = points.map(function (p) { cum += p.agg.usd; return { x: p.name, y: cum }; });
+    var perDay = f.perWeek / 7, proj = [], lo = [], hi = [];
+    for (var dI = 1; dI <= 30; dI++) {
+      var day = dayLabel(dayKey(Date.now() + dI * DAY_MS));
+      proj.push({ x: day, y: cum + perDay * dI * f.cost.mid }); lo.push(cum + perDay * dI * f.cost.lo); hi.push(cum + perDay * dI * f.cost.hi);
+    }
+    fc += chartBox({ type: 'line', actual: actual, proj: proj, lo: lo, hi: hi, fmt: 'money' }, 220) +
+      legendHTML([{ name: 'Spent in this range, added up', cls: 'k-line' }, { name: 'Projected at your pace', cls: 'k-dash' }, { name: 'Usual range', cls: 'k-band' }]);
+  }
+  var cards = vizCard('forecast', 'Estimates for upcoming tasks',
+    'From ' + plural(f.n, 'merged job') + (f.few && f.n ? ': few so far, so treat these as rough' : '') + '. Every merged job counts, whatever the range above.', fc, '', true);
+
+  if (!n) return h + cards + '<p class="quiet">No job started in the last ' + esc(d.range.label) + '. Pick a longer range above.</p>';
+
+  /* cost vs tokens per job: a scatter, with the line of the average cost per token */
+  var rate = d.tokens ? d.usd / d.tokens : 0;
+  var C = {};
+  C.scatter = vizCard('scatter', 'Cost vs tokens, per job', 'The line is your average: ' + (rate ? approx + fmtCost(rate * 1e6) + ' per million tokens' : '—') + '. Click a dot to open its job.',
+    chartBox({ type: 'scatter', rate: rate, pts: d.perJob.map(function (p) {
+      return { x: p.tokens, y: p.usd, merged: p.j.stage === 'merged', href: jobHref(p.j), name: issueRef(p.j) + ' ' + jobTitle(p.j), round: roundOf(p.j) || 0, stage: stageLabel(p.j.stage) };
+    }) }, 240) + legendHTML([{ name: 'Merged', cls: 'k-dot' }, { name: 'Not merged', cls: 'k-dot2' }, { name: 'Average cost per token', cls: 'k-dash' }]),
+    vizTableHTML(['Job', 'Tokens', 'Cost', 'Stage'], d.perJob.map(function (p) { return [issueRef(p.j) + ' ' + jobTitle(p.j), fmtTok(p.tokens), fmtCost(p.usd), stageLabel(p.j.stage)]; })));
+
+  /* where each job's tokens go: stacked bars, newest first */
+  var recent = d.perJob.slice().sort(function (a, b) { return (toMs(b.j.started) || 0) - (toMs(a.j.started) || 0); }).slice(0, 8);
+  C.split = vizCard('split', 'Where each job\'s tokens go', 'The ' + recent.length + ' newest jobs in this range, by agent',
+    chartBox({ type: 'stack', rows: recent.map(function (p) { return { name: issueRef(p.j) + ' ' + jobTitle(p.j), href: jobHref(p.j), groups: p.groups, total: p.tokens }; }) }, Math.max(80, recent.length * 30 + 10)) +
+    legendHTML(ROLE_GROUPS.map(function (g) { return { name: g.name, cls: g.cls }; })),
+    vizTableHTML(['Job'].concat(ROLE_GROUPS.map(function (g) { return g.name; })), recent.map(function (p) {
+      return [issueRef(p.j) + ' ' + jobTitle(p.j)].concat(ROLE_GROUPS.map(function (g) { return fmtTok(p.groups[g.key] || 0); }));
+    })));
+
+  /* daily activity: jobs started (columns) */
+  var per = points.length && /^Week/.test(points[0].name) ? 'week' : 'day';
+  C.started = vizCard('started', 'Jobs started per ' + per, 'Merged ones in the darker part',
+    chartBox({ type: 'cols', pts: points.map(function (p) { return { x: p.name, a: p.agg.started, b: p.agg.merged }; }) }, Math.max(150, recent.length * 30 + 10)),
+    vizTableHTML([per === 'week' ? 'Week' : 'Day', 'Started', 'Merged', 'Cost'], points.filter(function (p) { return p.agg.started; }).map(function (p) { return [p.name, String(p.agg.started), String(p.agg.merged), fmtCost(p.agg.usd)]; })));
+
+  /* time per working stage: a lollipop in pipeline order; waits are their own figure */
+  var order = ['intake', 'spec', 'implement', 'gate', 'review', 'approve', 'merging'];
+  var stages = order.filter(function (s) { return d.stages[s]; }).map(function (s) { var st = d.stages[s]; return { name: stageLabel(s), v: st.total / st.n, max: st.max, n: st.n }; });
+  C.stages = vizCard('stages', 'Average time in each stage', 'Working stages in pipeline order' + (d.waits.n ? '. Waiting on people averaged ' + fmtDur(d.waits.total / d.waits.n) + ' a time.' : ''),
+    chartBox({ type: 'lolli', rows: stages }, Math.max(80, stages.length * 30 + 10)),
+    vizTableHTML(['Stage', 'Average', 'Longest', 'Times'], stages.map(function (s) { return [s.name, fmtDur(s.v), fmtDur(s.max), String(s.n)]; })));
+
+  /* outcomes, and cost by model */
+  var parts = [{ name: 'Merged', value: d.merged, cls: 'c1' }, { name: 'Rejected', value: d.rejected, cls: 'c2' },
+    { name: 'Waiting on you', value: d.waiting, cls: 'c3' }, { name: 'In progress', value: d.running, cls: 'c4' }];
+  C.outcome = vizCard('outcome', 'Jobs by outcome', n + ' jobs started in this range', segBarHTML(parts, n),
+    vizTableHTML(['Outcome', 'Jobs', 'Share'], parts.map(function (p) { return [p.name, String(p.value), Math.round(100 * p.value / n) + '%']; })));
+  var models = Object.keys(d.models).map(function (m) { return { name: m, value: d.models[m].usd, tip: [fmtTok(d.models[m].tokens) + ' tokens · ' + d.models[m].runs + ' runs'] }; })
+    .sort(function (a, b) { return b.value - a.value; });
+  C.models = vizCard('models', 'Cost by model', 'Each model\'s share of what was spent', metersHTML(models, d.usd, fmtCost),
+    vizTableHTML(['Model', 'Cost', 'Share', 'Tokens', 'Runs'], Object.keys(d.models).map(function (m) {
+      var x = d.models[m]; return [m, fmtCost(x.usd), d.usd ? Math.round(100 * x.usd / d.usd) + '%' : '—', fmtTok(x.tokens), String(x.runs)];
+    })));
+  /* side by side: cards of about the same height, so none leaves a gap beside a taller one */
+  cards += '<div class="vgrid">' + C.scatter + C.stages + C.split + C.started + C.outcome + C.models + '</div>';
+  return h + cards + '<p class="small mute">From the jobs on this machine (factory/jobs). Costs are as on each job\'s Cost card: reported by the agent tool, or estimated from Settings → Prices. Estimates assume upcoming tasks look like the finished ones.</p>';
+}
+
+function statsHTML() {
+  if (!app.state) return '<main class="wrap"><p class="mute" role="status">' + (app.stateErr ? esc(app.stateErr) : 'Loading…') + '</p></main>';
+  var cur = statsRange();
+  return '<main class="wrap page statspage" id="stats-root"><div class="bhead"><div class="bhead-l"><h1>Dashboard</h1>' +
+    '<p class="mute stats-intro">Jobs, tokens and cost, and estimates for what is coming, from the data this page already has. Nothing new is fetched and no agent runs.</p></div></div>' +
+    '<div class="seg rangebar" role="group" aria-label="Time range">' + RANGES.map(function (r) {
+      return '<button type="button" class="seg-b" id="rng-' + r.key + '" data-action="stats-range" data-range="' + r.key + '" aria-pressed="' + (r.key === cur) + '">' + esc(r.label) + '</button>';
+    }).join('') + '</div>' +
+    '<div id="stats-body" class="stats-body">' + statsBodyHTML() + '</div></main>';
+}
+function renderStats() {
+  var v = $('view');
+  if (!v) return;
+  var ae = document.activeElement, focus = ae && ae.id === 'whatif' ? ae.selectionStart : null;
+  if (!$('stats-root') || !app.state) v.innerHTML = statsHTML();
+  else {
+    document.querySelectorAll('#stats-root [data-action="stats-range"]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-range') === statsRange())); });
+    var html = statsBodyHTML();
+    setHTML($('stats-body'), html);
+  }
+  drawCharts(false);
+  if (focus !== null && $('whatif')) { var w = $('whatif'); if (document.activeElement !== w) { w.focus(); try { w.setSelectionRange(focus, focus); } catch (e) { /* number inputs */ } } }
+}
+
+/* ---- drawing (SVG at the box's real width) ---- */
+
+function drawCharts(force) {
+  document.querySelectorAll('#stats-body .vchart[data-chart]').forEach(function (box) {
+    var spec = obj(app.charts)[box.getAttribute('data-chart')], w = Math.round(box.clientWidth), hgt = box.clientHeight;
+    if (!spec || !w) return;
+    var tag = w + ':' + box.getAttribute('data-sig');
+    if (!force && box.getAttribute('data-drawn') === tag) return;
+    box.setAttribute('data-drawn', tag);
+    box.innerHTML = DRAW[spec.type](spec, w, hgt);
+  });
+}
+function svgOpen(w, h, label) { return '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="' + esc(label) + '">'; }
+function niceStep(x) {
+  if (!(x > 0)) return 1;
+  var p = Math.pow(10, Math.floor(Math.log10(x))), f = x / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+}
+function yAxis(max, h, top, bottom, fmt) {
+  var step = niceStep(max / 3), hi = Math.max(step * Math.ceil(max / step), step), ticks = [];
+  for (var v = 0; v <= hi + 1e-9; v += step) ticks.push(v);
+  return { hi: hi, ticks: ticks, y: function (val) { return top + (h - top - bottom) * (1 - val / hi); }, fmt: fmt };
+}
+var DRAW = {
+  spark: function (s, w, h) {
+    var vals = s.values, max = Math.max.apply(null, vals.concat([0])) || 1;
+    if (!vals.length) return '';
+    var step = vals.length > 1 ? (w - 4) / (vals.length - 1) : 0;
+    var pts = vals.map(function (v, i) { return (2 + i * step).toFixed(1) + ',' + (h - 3 - (h - 6) * v / max).toFixed(1); });
+    return svgOpen(w, h, 'Trend') + '<polygon class="v-wash" points="2,' + (h - 3) + ' ' + pts.join(' ') + ' ' + (2 + (vals.length - 1) * step).toFixed(1) + ',' + (h - 3) + '"></polygon>' +
+      '<polyline class="v-line thin" points="' + pts.join(' ') + '"></polyline></svg>';
+  },
+  line: function (s, w, h) {
+    var all = s.actual.map(function (p) { return p.y; }).concat(s.hi), fmt = fmtMoney;
+    var left = 52, right = 12, top = 12, bottom = 24, n = s.actual.length + s.proj.length;
+    var ax = yAxis(Math.max.apply(null, all.concat([0.01])), h, top, bottom, fmt);
+    var x = function (i) { return left + (w - left - right) * (n > 1 ? i / (n - 1) : 0); };
+    var o = svgOpen(w, h, 'Spend added up, and projected for the next 30 days');
+    ax.ticks.forEach(function (t) { var y = ax.y(t).toFixed(1); o += '<line class="v-grid" x1="' + left + '" x2="' + (w - right) + '" y1="' + y + '" y2="' + y + '"></line><text class="v-tick" x="' + (left - 8) + '" y="' + y + '" text-anchor="end" dy="0.32em">' + esc(fmt(t)) + '</text>'; });
+    var na = s.actual.length;
+    var band = s.hi.map(function (v, i) { return x(na + i).toFixed(1) + ',' + ax.y(v).toFixed(1); }).concat(s.lo.slice().reverse().map(function (v, i) { return x(na + s.lo.length - 1 - i).toFixed(1) + ',' + ax.y(v).toFixed(1); }));
+    if (na) band.unshift(x(na - 1).toFixed(1) + ',' + ax.y(s.actual[na - 1].y).toFixed(1));
+    o += '<polygon class="v-band" points="' + band.join(' ') + '"></polygon>';
+    var act = s.actual.map(function (p, i) { return x(i).toFixed(1) + ',' + ax.y(p.y).toFixed(1); });
+    if (act.length) o += '<polygon class="v-wash" points="' + x(0).toFixed(1) + ',' + ax.y(0).toFixed(1) + ' ' + act.join(' ') + ' ' + x(na - 1).toFixed(1) + ',' + ax.y(0).toFixed(1) + '"></polygon><polyline class="v-line" points="' + act.join(' ') + '"></polyline>';
+    var pr = s.proj.map(function (p, i) { return x(na + i).toFixed(1) + ',' + ax.y(p.y).toFixed(1); });
+    if (na) pr.unshift(act[act.length - 1]);
+    o += '<polyline class="v-line dash" points="' + pr.join(' ') + '"></polyline>';
+    if (na) o += '<line class="v-now" x1="' + x(na - 1).toFixed(1) + '" x2="' + x(na - 1).toFixed(1) + '" y1="' + top + '" y2="' + (h - bottom) + '"></line><text class="v-tick" x="' + (x(na - 1) + 4).toFixed(1) + '" y="' + (top + 8) + '">today</text>' +
+      '<circle class="v-dot" cx="' + x(na - 1).toFixed(1) + '" cy="' + ax.y(s.actual[na - 1].y).toFixed(1) + '" r="4"></circle>';
+    var endY = s.proj.length ? ax.y(s.proj[s.proj.length - 1].y) : 0;
+    if (s.proj.length) o += '<circle class="v-dot hollow" cx="' + x(n - 1).toFixed(1) + '" cy="' + endY.toFixed(1) + '" r="4"></circle>';
+    o += '<text class="v-tick" x="' + left + '" y="' + (h - 6) + '">' + esc(na ? s.actual[0].x : s.proj[0].x) + '</text><text class="v-tick" x="' + (w - right) + '" y="' + (h - 6) + '" text-anchor="end">' + esc(s.proj.length ? s.proj[s.proj.length - 1].x : '') + '</text>';
+    /* hover: a crosshair that snaps to the nearest day; every value at that day in one tooltip */
+    o += '<line class="v-cross" x1="0" x2="0" y1="' + top + '" y2="' + (h - bottom) + '" hidden></line>' +
+      '<rect class="v-hit" data-line="1" x="' + left + '" y="0" width="' + (w - left - right) + '" height="' + h + '" fill="transparent"></rect>';
+    return o + '</svg>';
+  },
+  scatter: function (s, w, h) {
+    var left = 52, right = 14, top = 12, bottom = 26;
+    if (!s.pts.length) return '<p class="quiet">Nothing in this range.</p>';
+    var mx = Math.max.apply(null, s.pts.map(function (p) { return p.x; }).concat([1])), my = Math.max.apply(null, s.pts.map(function (p) { return p.y; }).concat([0.001]));
+    var ay = yAxis(my, h, top, bottom, fmtCost), stepX = niceStep(mx / 3), hx = Math.max(stepX * Math.ceil(mx / stepX), stepX);
+    var x = function (v) { return left + (w - left - right) * v / hx; };
+    var o = svgOpen(w, h, 'Cost against tokens for each job');
+    ay.ticks.forEach(function (t) { var y = ay.y(t).toFixed(1); o += '<line class="v-grid" x1="' + left + '" x2="' + (w - right) + '" y1="' + y + '" y2="' + y + '"></line><text class="v-tick" x="' + (left - 8) + '" y="' + y + '" text-anchor="end" dy="0.32em">' + esc(fmtCost(t)) + '</text>'; });
+    for (var t = 0; t <= hx + 1e-9; t += stepX) o += '<text class="v-tick" x="' + x(t).toFixed(1) + '" y="' + (h - 8) + '" text-anchor="' + (t === 0 ? 'start' : t >= hx - 1e-9 ? 'end' : 'middle') + '">' + esc(fmtTok(t)) + '</text>';
+    if (s.rate) { var x2 = Math.min(hx, ay.hi / s.rate); o += '<line class="v-fit" x1="' + x(0) + '" y1="' + ay.y(0) + '" x2="' + x(x2).toFixed(1) + '" y2="' + ay.y(x2 * s.rate).toFixed(1) + '"></line>'; }
+    s.pts.forEach(function (p) {
+      var cx = x(p.x).toFixed(1), cy = ay.y(p.y).toFixed(1);
+      o += '<a href="' + esc(p.href) + '"' + tipAttrs(fmtCost(p.y), [p.name, fmtTok(p.x) + ' tokens · ' + plural(p.round, 'round'), p.stage]) + '>' +
+        '<circle class="v-hitc" cx="' + cx + '" cy="' + cy + '" r="12"></circle><circle class="v-pt' + (p.merged ? '' : ' other') + '" cx="' + cx + '" cy="' + cy + '" r="5"></circle></a>';
+    });
+    return o + '</svg>';
+  },
+  stack: function (s, w, h) {
+    if (!s.rows.length) return '<p class="quiet">Nothing in this range.</p>';
+    var labelW = Math.min(220, Math.max(110, Math.round(w * 0.36))), valW = 56, barW = w - labelW - valW - 16;
+    var narrow = barW < 140;
+    if (narrow) { labelW = 0; barW = w - valW - 8; }
+    var o = svgOpen(w, h, 'Tokens of each job by agent'), rowH = 30;
+    s.rows.forEach(function (r, i) {
+      var y = 6 + i * rowH, xx = labelW + (narrow ? 0 : 8), total = r.total || 1;
+      if (!narrow) o += '<a href="' + esc(r.href) + '"><text class="v-lbl" x="0" y="' + (y + 12) + '" dy="0.32em">' + esc(clip(r.name, Math.floor(labelW / 6.6))) + '</text></a>';
+      ROLE_GROUPS.forEach(function (g) {
+        var v = r.groups[g.key] || 0, bw = barW * v / total;
+        if (bw < 0.5) return;
+        o += '<rect class="' + g.cls + '" x="' + xx.toFixed(1) + '" y="' + (y + (narrow ? 14 : 5)) + '" width="' + Math.max(0, bw - 2).toFixed(1) + '" height="' + (narrow ? 10 : 14) + '" rx="2"' +
+          tipAttrs(fmtTok(v) + ' · ' + Math.round(100 * v / total) + '%', [g.name, r.name]) + '></rect>';
+        xx += bw;
+      });
+      if (narrow) o += '<text class="v-lbl small" x="0" y="' + (y + 6) + '" dy="0.32em">' + esc(clip(r.name, Math.floor(w / 6.4))) + '</text>';
+      o += '<text class="v-val" x="' + w + '" y="' + (y + (narrow ? 19 : 12)) + '" dy="0.32em" text-anchor="end">' + esc(fmtTok(r.total)) + '</text>';
+    });
+    return o + '</svg>';
+  },
+  cols: function (s, w, h) {
+    if (!s.pts.some(function (p) { return p.a; })) return '<p class="quiet">Nothing in this range.</p>';
+    var left = 30, right = 6, top = 14, bottom = 22, n = s.pts.length;
+    var ay = yAxis(Math.max.apply(null, s.pts.map(function (p) { return p.a; })), h, top, bottom, function (v) { return String(Math.round(v)); });
+    var slot = (w - left - right) / n, bw = Math.max(1, Math.min(16, slot - 2));
+    var o = svgOpen(w, h, 'Jobs started per period');
+    ay.ticks.forEach(function (t) { var y = ay.y(t).toFixed(1); o += '<line class="v-grid" x1="' + left + '" x2="' + (w - right) + '" y1="' + y + '" y2="' + y + '"></line><text class="v-tick" x="' + (left - 6) + '" y="' + y + '" text-anchor="end" dy="0.32em">' + t + '</text>'; });
+    s.pts.forEach(function (p, i) {
+      var cx = left + slot * i + (slot - bw) / 2, ya = ay.y(p.a), yb = ay.y(p.b), base = ay.y(0);
+      o += '<g' + tipAttrs(p.a + ' started', [p.x, p.b + ' merged']) + '><rect x="' + (left + slot * i).toFixed(1) + '" y="' + top + '" width="' + slot.toFixed(1) + '" height="' + (h - top - bottom) + '" fill="transparent"></rect>';
+      if (p.a) o += '<path class="v-bar" d="' + colPath(cx, ya, bw, base) + '"></path>';
+      if (p.b) o += '<path class="v-bar2" d="' + colPath(cx, yb, bw, base) + '"></path>';
+      o += '</g>';
+    });
+    return o + '<text class="v-tick" x="' + left + '" y="' + (h - 6) + '">' + esc(s.pts[0].x) + '</text><text class="v-tick" x="' + (w - right) + '" y="' + (h - 6) + '" text-anchor="end">' + esc(s.pts[n - 1].x) + '</text></svg>';
+  },
+  lolli: function (s, w, h) {
+    if (!s.rows.length) return '<p class="quiet">Nothing in this range.</p>';
+    var labelW = 96, valW = 54, max = Math.max.apply(null, s.rows.map(function (r) { return r.v; })) || 1, barW = w - labelW - valW - 16, rowH = 30;
+    var o = svgOpen(w, h, 'Average time in each stage');
+    s.rows.forEach(function (r, i) {
+      var y = 6 + i * rowH + 12, x1 = labelW + 8, x2 = x1 + Math.max(2, barW * r.v / max);
+      o += '<text class="v-lbl" x="0" y="' + y + '" dy="0.32em">' + esc(r.name) + '</text><line class="v-stem" x1="' + x1 + '" x2="' + x2.toFixed(1) + '" y1="' + y + '" y2="' + y + '"></line>' +
+        '<g' + tipAttrs(fmtDur(r.v), [r.name + ' on average', 'longest ' + fmtDur(r.max), plural(r.n, 'time')]) + '><circle class="v-hitc" cx="' + x2.toFixed(1) + '" cy="' + y + '" r="12"></circle><circle class="v-dot" cx="' + x2.toFixed(1) + '" cy="' + y + '" r="5"></circle></g>' +
+        '<text class="v-val" x="' + w + '" y="' + y + '" dy="0.32em" text-anchor="end">' + esc(fmtDur(r.v)) + '</text>';
+    });
+    return o + '</svg>';
+  }
+};
+function colPath(x, y, w, base) {
+  var r = Math.min(3, w / 2, Math.max(0, base - y));
+  return 'M' + x.toFixed(1) + ',' + base.toFixed(1) + 'V' + (y + r).toFixed(1) + 'Q' + x.toFixed(1) + ',' + y.toFixed(1) + ' ' + (x + r).toFixed(1) + ',' + y.toFixed(1) +
+    'H' + (x + w - r).toFixed(1) + 'Q' + (x + w).toFixed(1) + ',' + y.toFixed(1) + ' ' + (x + w).toFixed(1) + ',' + (y + r).toFixed(1) + 'V' + base.toFixed(1) + 'Z';
+}
+function clip(s, n) { s = str(s); return s.length > n ? s.slice(0, Math.max(1, n - 1)) + '…' : s; }
+
+/* one tooltip for every mark: value first, then its labels (textContent, never markup) */
+function vizTip(el, value, lines, at) {
+  var tip = $('viz-tip');
+  if (!tip) { tip = document.createElement('div'); tip.id = 'viz-tip'; tip.className = 'viztip'; tip.setAttribute('role', 'tooltip'); document.body.appendChild(tip); }
+  if (!el && !at) { tip.hidden = true; return; }
+  tip.textContent = '';
+  var v = document.createElement('strong'); v.textContent = value !== undefined ? value : el.getAttribute('data-tip-v'); tip.appendChild(v);
+  (lines || str(el.getAttribute('data-tip-l')).split('\n')).filter(Boolean).forEach(function (line) { var s = document.createElement('span'); s.textContent = line; tip.appendChild(s); });
+  tip.hidden = false;
+  var r = at || el.getBoundingClientRect(), w = tip.offsetWidth, hgt = tip.offsetHeight;
+  var x = Math.min(Math.max(8, r.left + (r.width || 0) / 2 - w / 2), window.innerWidth - w - 8);
+  var y = r.top - hgt - 10 < 8 ? r.top + (r.height || 0) + 10 : r.top - hgt - 10;
+  tip.style.left = x + 'px'; tip.style.top = y + 'px';
+}
+function lineHover(ev) {
+  var hit = ev.target, box = hit.closest('.vchart'), spec = obj(app.charts)[box.getAttribute('data-chart')];
+  var svg = hit.ownerSVGElement, rect = hit.getBoundingClientRect(), n = spec.actual.length + spec.proj.length;
+  var i = Math.round((ev.clientX - rect.left) / rect.width * (n - 1)); i = Math.max(0, Math.min(n - 1, i));
+  var xpx = +hit.getAttribute('x') + (+hit.getAttribute('width')) * (n > 1 ? i / (n - 1) : 0);
+  var cross = svg.querySelector('.v-cross'); cross.setAttribute('x1', xpx); cross.setAttribute('x2', xpx); cross.removeAttribute('hidden');
+  var na = spec.actual.length, sr = svg.getBoundingClientRect();
+  var at = { left: sr.left + xpx, top: sr.top + 12, width: 0, height: 0 };
+  if (i < na) vizTip(null, fmtMoney(spec.actual[i].y), [spec.actual[i].x, 'spent in this range so far'], at);
+  else { var k = i - na; vizTip(null, '≈' + fmtMoney(spec.proj[k].y), [spec.proj[k].x, 'projected · usually ' + fmtMoney(spec.lo[k]) + '–' + fmtMoney(spec.hi[k])], at); }
+}
+document.addEventListener('pointermove', function (ev) {
+  if (ev.target && ev.target.getAttribute && ev.target.getAttribute('data-line')) { lineHover(ev); return; }
+});
+document.addEventListener('pointerover', function (ev) {
+  var t = ev.target;
+  if (t && t.getAttribute && t.getAttribute('data-line')) return;
+  document.querySelectorAll('.v-cross').forEach(function (c) { c.setAttribute('hidden', ''); });
+  var m = t && t.closest ? t.closest('[data-tip-v]') : null;
+  vizTip(m);
+});
+document.addEventListener('focusin', function (ev) { var m = ev.target && ev.target.closest ? ev.target.closest('[data-tip-v]') : null; vizTip(m); });
+document.addEventListener('scroll', function () { vizTip(null); }, true);
+window.addEventListener('resize', function () {
+  clearTimeout(app.chartTimer);
+  app.chartTimer = setTimeout(function () { if (app.route.name === 'dashboard') drawCharts(false); }, 120);
+});
+
 /* ------------------------------------------------------------------ routing + polling */
 
 function parseRoute() {
   var h = (window.location.hash || '').replace(/^#\/?/, '');
   var parts = h.split('/').filter(Boolean).map(function (p) { try { return decodeURIComponent(p); } catch (e) { return p; } });
   if (parts[0] === 'jobs' && parts[1]) return { name: 'job', id: parts[1] };
+  if (parts[0] === 'dashboard') return { name: 'dashboard' };
   if (parts[0] === 'settings') {
     var key = SECTION_ALIAS[parts[1]] || parts[1];
     var ok = SECTIONS.some(function (s) { return s.key === key; });
@@ -3705,6 +4524,7 @@ function afterState() {
   updateHeader();
   var rt = app.route;
   if (rt.name === 'board') { renderView(); return; }
+  if (rt.name === 'dashboard') { renderStats(); return; }
   if (rt.name === 'settings') {
     if (!app.draft) { renderView(); return; }
     if (app.state && app.state.config && typeof app.state.config === 'object') {
@@ -3751,7 +4571,9 @@ document.addEventListener('click', function (ev) {
 });
 document.addEventListener('input', function (ev) {
   var el = ev.target;
-  if (el && el.getAttribute && el.getAttribute('data-price')) { readPrices(); return; }
+  if (el && el.id === 'board-q') { app.boardQuery = el.value; renderBoard(); return; }
+  if (el && el.id === 'whatif') { app.whatIf = el.value.replace(/[^0-9]/g, ''); if (parseInt(app.whatIf, 10) > 0) renderStats(); return; }
+  if (el && el.getAttribute && (el.getAttribute('data-price') || el.getAttribute('data-hour'))) { readPrices(); return; }
   if (!el || !el.getAttribute || !el.getAttribute('data-bind')) return;
   if (el.type === 'checkbox') return;
   applyBind(el);
@@ -3776,6 +4598,20 @@ document.addEventListener('change', function (ev) {
   applyBind(el);
   if (el.type === 'checkbox' || el.getAttribute('data-rerender')) rerenderSection();
 });
+/* "/" jumps to the board's search; Esc in it clears it. */
+document.addEventListener('keydown', function (ev) {
+  var t = ev.target, typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+  if (ev.key === '/' && !typing && !ev.ctrlKey && !ev.metaKey && !ev.altKey && app.route.name === 'board' && $('board-q')) {
+    ev.preventDefault();
+    $('board-q').focus();
+  } else if (ev.key === 'Escape' && t && t.id === 'board-q' && t.value) {
+    ev.preventDefault();
+    t.value = '';
+    app.boardQuery = '';
+    renderBoard();
+  }
+});
+window.addEventListener('resize', function () { if (app.route.name === 'board') boardTop(); });
 document.addEventListener('keydown', function (ev) {
   if (ev.key === 'Escape' && $('modal').classList.contains('fallback')) closeModal();
 });

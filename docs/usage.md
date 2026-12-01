@@ -94,7 +94,56 @@ Every job by stage: planning, building, reviewing, waiting for you, done. The to
 bar starts and stops the runner and pauses the whole factory; the summary adds up
 what all jobs spent in money and tokens.
 
+- **Search:** the box filters the Board and List views as you type. It matches
+  the title, issue number (`#15`), PR (`pr 16`), stage, risk, area, and words
+  like `paused`, `stopped` or `waiting`. Every word must match. `/` jumps to
+  the box, and Esc clears it.
+- **Scrolling:** from tablet width up, the page stays still. Each lane (or the
+  list) scrolls on its own, so the header, summary and search stay in view.
+  Phones scroll the page as usual.
+- **Refresh:** the board refreshes every few seconds without losing your
+  search or scroll position.
+
 ![The board, with jobs grouped by stage and a spending summary](screenshots/board.png)
+
+### Dashboard tab
+
+Statistics about the factory's work, plus estimates for the tasks still to
+come. Everything is worked out from the job data the page already has: nothing
+new is fetched, no agent runs, and it costs no tokens. The range control at the
+top (7, 30 or 90 days, or All) scopes the tiles and charts.
+
+- **Tiles:** jobs, merged and the success rate, spent with the cost per merged
+  job, tokens with the cached share, what the cache saved, and the median time
+  from issue to merge. Each tile has a small trend line.
+- **Estimates for upcoming tasks:** built from every merged job, whatever the
+  range.
+  - **A typical task:** the median cost and tokens, the usual range (the middle
+    half of jobs), time to merge, rounds, and the typical cost by risk.
+  - **Open jobs to finish:** what the jobs in progress are likely to cost on
+    top of what they have spent.
+  - **Next N tasks:** type a number to see what that many tasks would likely
+    cost, with a range and tokens.
+  - **Next 30 days at your pace:** your pace over the last four weeks, carried
+    forward.
+  - A line chart of spending so far, with the projection and its usual range
+    after today.
+- **Cost vs tokens, per job:** one dot per job, with your average cost per
+  million tokens as a line. Click a dot to open its job.
+- **Average time in each stage:** working stages in pipeline order, and how
+  long jobs waited on people.
+- **Where each job's tokens go:** the newest jobs, split by implementer,
+  reviewers, intake and spec, and approver.
+- **Jobs started per day** (weeks over a range longer than two months), with
+  merged jobs in the darker part.
+- **Jobs by outcome** and **Cost by model:** the model each agent really used.
+
+Hover or tab to any mark for its numbers. Each card's **Table** button shows the
+same numbers as a table. Costs match each job's Cost card: reported by the agent
+tool, or estimated from Settings → Prices (marked ≈). Estimates assume upcoming
+tasks look like the finished ones, so they get better as more jobs merge.
+
+![The Dashboard tab: tiles, estimates for upcoming tasks with a 30-day projection, cost vs tokens, stage times, token split, jobs per day, outcomes and models](screenshots/dashboard.png)
 
 ### A job's page
 

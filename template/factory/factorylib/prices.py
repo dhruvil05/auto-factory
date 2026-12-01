@@ -11,6 +11,9 @@ A price (config.json `prices_usd_per_mtok.<model>`) is USD per million tokens:
  "source"?: "openrouter:<id>" | "litellm:<id>", "updated"?: "YYYY-MM-DD",
  "schedule"?: [{"days": ["mon", …], "from": "01:00", "to": "04:00", "input"?, "output"?, "cache_read"?}]}
 Schedule times are UTC; `to` may be "24:00"; a window may wrap past midnight.
+
+LiteLLM lists one price per model. For providers in KNOWN_HOURS that is the peak
+price, and their own price page has cheaper hours: those entries get the hours added.
 """
 
 import json
@@ -33,6 +36,19 @@ MAX_BYTES = 30 * 1024 * 1024
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 PRICE_KEYS = ("input", "output", "cache_read", "cache_write_5m", "cache_write_1h")
 TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$|^24:00$")
+WEEKDAYS = DAYS[:5]
+
+# Time-of-day prices the public lists leave out, by LiteLLM provider. LiteLLM's price is
+# the peak price; off-peak is `offpeak` times it. Check the page when the provider changes prices.
+KNOWN_HOURS = {
+    "deepseek": {
+        "page": "https://api-docs.deepseek.com/quick_start/pricing",
+        "checked": "2026-12-01",
+        "offpeak": 0.5,
+        "peak": [{"days": WEEKDAYS, "from": "01:00", "to": "04:00"},
+                 {"days": WEEKDAYS, "from": "06:00", "to": "10:00"}],
+    },
+}
 
 
 def _num(v):
@@ -117,6 +133,17 @@ def from_litellm(data):
 PARSE = {"openrouter": from_openrouter, "litellm": from_litellm}
 
 
+def with_known_hours(entry):
+    """A LiteLLM entry with its provider's cheaper hours, when the list leaves them out."""
+    known = KNOWN_HOURS.get(entry.get("provider")) if entry.get("list") == "litellm" else None
+    if not known or entry.get("schedule"):
+        return entry
+    listed = {k: entry[k] for k in PRICE_KEYS if entry.get(k) is not None}
+    off = {k: float(f"{v * known['offpeak']:.6g}") for k, v in listed.items()}
+    return {**entry, **off, "schedule": [{**w, "days": list(w["days"]), **listed} for w in known["peak"]],
+            "hours_from": known["page"], "hours_checked": known["checked"]}
+
+
 def load_list(name, refresh=False):
     """(entries, fetched_at, error). A fresh copy on disk is used; else it is downloaded.
     When the download fails, an old copy (if any) is used and the error is reported."""
@@ -127,15 +154,16 @@ def load_list(name, refresh=False):
     except (OSError, ValueError):
         pass
     if cached and not refresh and time.time() - cached.get("ts", 0) < MAX_AGE:
-        return cached["entries"], cached.get("fetched"), None
+        return [with_known_hours(e) for e in cached["entries"]], cached.get("fetched"), None
     try:
         entries = PARSE[name](_fetch(LISTS[name]))
     except (urllib.error.URLError, OSError, ValueError) as e:
         why = str(getattr(e, "reason", e))[:200]
-        return (cached or {}).get("entries", []), (cached or {}).get("fetched"), f"{name}: {why}"
+        old = (cached or {}).get("entries", [])
+        return [with_known_hours(x) for x in old], (cached or {}).get("fetched"), f"{name}: {why}"
     CACHE.mkdir(parents=True, exist_ok=True)
     atomic_write(file, json.dumps({"ts": time.time(), "fetched": jobs.now(), "entries": entries}))
-    return entries, jobs.now(), None
+    return [with_known_hours(e) for e in entries], jobs.now(), None
 
 
 def catalog(refresh=False):

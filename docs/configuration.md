@@ -40,13 +40,26 @@ The full schema is in [CONTRACTS.md](../CONTRACTS.md#configjson-validated-by-fac
 
 The dashboard's Settings shows everything in `config.json` in five sections.
 
+Each section is a column of cards, and each card is a grid of fields: label,
+control, then a short help line. Fields share a row and grow to fill it: four
+across on a wide screen, two on a laptop, one on a phone. Lists such as check
+steps, prices and the risk table use the whole card. On a phone, the section
+tabs wrap above the page.
+
+<p>
+  <img src="screenshots/settings-phone.png" alt="Settings on a phone: Review and merge" width="260">
+</p>
+
 **Checks**: the gate's check steps, run before review and again before merging,
 and **Test on main** to try them on the base branch.
 
 ![Settings: check steps and the Test on main button](screenshots/settings-checks.png)
 
-**Review & merge**: the model for each agent and, per risk level, the code
-reviewer, **Auto-merge** and **Light review**. Light review gives UI work the UI
+**Environment**: the per-job `.env` template and the database, migrate, seed,
+dev server and drop commands (see below).
+
+**Review & merge**: the model for each agent and a table with one row per risk
+level: the code reviewer, **Auto-merge** and **Light review**. Light review gives UI work the UI
 reviewer only (not UX too); security, data and access reviewers always stay, and
 high risk always gets every reviewer.
 
@@ -71,11 +84,16 @@ without a price show up as one-click buttons.
   thousands of models from every major provider. Pick the entry whose prices
   match your provider's price page, because the same model costs different
   amounts at different providers. **Use** fills the row in, including the hours
-  when the model costs more (OpenRouter lists those).
-- **Peak hours:** a row can carry hours with other prices, for example
-  DeepSeek at twice the price on weekdays 01:00 to 04:00 and 06:00 to 10:00
-  UTC. Codex runs are priced turn by turn, at the price of the hour each turn
-  happened, so a run that crosses into peak hours is priced right.
+  when the model costs more. OpenRouter lists those hours. LiteLLM lists one
+  price, so for DeepSeek's own API the factory adds the hours from DeepSeek's
+  price page: half price off-peak, and LiteLLM's price in peak hours.
+- **Different price at set hours:** under each row you can add, change or
+  remove hours with other prices, for any provider. For example, DeepSeek
+  charges twice as much on weekdays from 01:00 to 04:00 and from 06:00 to
+  10:00 UTC. Times are in UTC, and a window may run past midnight. A blank
+  price in a window uses the row's price. Codex runs are priced turn by turn,
+  at the price of the hour each turn happened, so a run that crosses into peak
+  hours is priced right.
 - **Refresh prices** reads the newest prices for every row that came from a
   list. A number you edit by hand makes that row your own price, which Refresh
   leaves alone.

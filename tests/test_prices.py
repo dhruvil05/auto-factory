@@ -52,6 +52,21 @@ class ListsTest(unittest.TestCase):
         self.assertEqual((e["deepseek-flash"]["input"], e["deepseek-flash"]["output"]), (0.3, 1.2))
         self.assertEqual(e["deepseek-flash"]["provider"], "deepseek")
 
+    def test_litellm_deepseek_gets_its_cheaper_hours(self):
+        # LiteLLM lists DeepSeek's peak price only; off-peak is half, outside the peak hours
+        e = prices.with_known_hours(prices.from_litellm(LITELLM)[0])
+        self.assertEqual((e["input"], e["output"]), (0.15, 0.6))
+        self.assertEqual([(w["from"], w["to"], w["input"], w["output"]) for w in e["schedule"]],
+                         [("01:00", "04:00", 0.3, 1.2), ("06:00", "10:00", 0.3, 1.2)])
+        p = prices.as_price(e)
+        self.assertEqual(prices.price_at(p, "2026-11-30T13:04:00Z")["input"], 0.15)  # Monday, off-peak
+        self.assertEqual(prices.price_at(p, "2026-11-30T07:00:00Z")["input"], 0.3)   # Monday, peak
+        self.assertEqual(prices.price_at(p, "2026-11-29T07:00:00Z")["input"], 0.15)  # Sunday
+        other = {"list": "litellm", "provider": "azure_ai", "input": 0.3, "output": 1.2}
+        self.assertIs(prices.with_known_hours(other), other)                     # other providers: as listed
+        listed = {"list": "openrouter", "provider": "deepseek", "input": 0.3, "output": 1.2}
+        self.assertIs(prices.with_known_hours(listed), listed)                   # OpenRouter has its own hours
+
     def test_search_and_lookup_use_a_cache_and_survive_a_failed_download(self):
         with tempfile.TemporaryDirectory() as d, \
                 mock.patch.object(prices, "CACHE", Path(d)), \

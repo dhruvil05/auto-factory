@@ -28,8 +28,9 @@ changes always go to a person. It runs on Claude Code or any other agent CLI
 - **Isolation per job:** its own branch, worktree, ports, `.env` and database.
 - **Any agent CLI:** run inside Claude Code (`/factory run`) or with `run.py`,
   with a different tool per role if you want.
-- **Local dashboard:** board, live agent output, exact tokens and cost per
-  agent, settings, and runner and per-job controls.
+- **Local dashboard:** a searchable board, a Dashboard tab of statistics and
+  cost estimates for upcoming tasks, live agent output, exact tokens and cost
+  per agent, settings, and runner and per-job controls.
 - **Feedback anywhere:** answer in the dashboard or with `/factory …` on the PR;
   browser and webhook alerts when a job needs you.
 - **Project profiles** for backoffice apps, web apps, APIs, libraries, mobile
@@ -46,6 +47,10 @@ dashboard · optional Playwright for screenshots.
 ![A job's page: each step the agents took, and the tokens and cost per agent](docs/screenshots/job.png)
 
 ![The board, with jobs grouped by stage and a spending summary](docs/screenshots/board.png)
+
+![The Dashboard tab: statistics, and estimates of what upcoming tasks will cost](docs/screenshots/dashboard.png)
+
+![Settings: models per agent, and review and merge rules by risk](docs/screenshots/settings-review.png)
 
 More screens are in [Usage](docs/usage.md#the-dashboard) and
 [Configuration](docs/configuration.md#settings-pages).

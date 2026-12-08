@@ -7,20 +7,21 @@ notices when the scripts start using something new.
 import json
 import os
 import re
+import subprocess
 import sys
+
+import ghstate
 
 STATE = os.environ["FAKE_GH_STATE"]
 OPERATOR = "operator"
 
 
 def load():
-    with open(STATE, encoding="utf-8") as f:
-        return json.load(f)
+    return ghstate.read(STATE)
 
 
 def save(s):
-    with open(STATE, "w", encoding="utf-8") as f:
-        json.dump(s, f, indent=2)
+    ghstate.write(STATE, s)
 
 
 def opt(args, name, default=None):
@@ -36,6 +37,16 @@ def body_of(args):
     return sys.stdin.read() if opt(args, "--body-file") == "-" else opt(args, "--body", "")
 
 
+def head_of(pr):
+    """The commit the PR's branch is at on the sandbox's origin (beside the state file), or None."""
+    origin = os.path.join(os.path.dirname(STATE), "origin.git")
+    if not os.path.isdir(origin):
+        return None
+    res = subprocess.run(["git", "--git-dir", origin, "rev-parse", f"refs/heads/{pr['headRefName']}"],
+                         capture_output=True, text=True)
+    return res.stdout.strip() if res.returncode == 0 else None
+
+
 def pick(obj, fields):
     return {k: obj.get(k) for k in fields.split(",")} if fields else obj
 
@@ -44,6 +55,11 @@ def main(a):
     s = load()
     s.setdefault("calls", []).append(a)
     out = None
+    for what, flag in (("comment", "fail_comment"), ("edit", "fail_label")):  # GitHub failing mid-move
+        if a[:2] in (["issue", what], ["pr", what]) and s.get(flag):
+            save(s)
+            print("HTTP 502: GitHub is having a moment", file=sys.stderr)
+            return 1
     if a[:2] == ["api", "user"]:
         out = OPERATOR
     elif a[0] == "api":
@@ -110,8 +126,14 @@ def main(a):
                     save(s)
                     print("merge blocked by branch protection", file=sys.stderr)
                     return 1
+                want = opt(a, "--match-head-commit")
+                if want and head_of(pr) not in (None, want):  # like GitHub: the branch moved since
+                    save(s)
+                    print("Head branch was modified. Review and try the merge again.", file=sys.stderr)
+                    return 1
                 pr["state"] = "MERGED"
                 pr["method"] = a[3]
+                pr["merged_sha"] = want
                 out = ""
             elif a[1] == "close":
                 pr["state"] = "CLOSED"
@@ -126,4 +148,6 @@ def main(a):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    with ghstate.locked(STATE):   # one call at a time: each reads the whole state and writes it back
+        code = main(sys.argv[1:])
+    sys.exit(code)

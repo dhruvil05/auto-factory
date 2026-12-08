@@ -33,7 +33,7 @@ The full schema is in [CONTRACTS.md](../CONTRACTS.md#configjson-validated-by-fac
 | `env` | Per-job environment: `.env` template, database name, `db_create`/`db_drop`/`migrate`/`seed`/`dev_server` commands, `login_path`, allowed local hosts |
 | `ports` | Base port and step per job (default 5100, 10) |
 | `protected_paths`, `diff_budget` | Gate rules: paths a job may not change; max lines and files per risk |
-| `cost_caps_usd`, `prices_usd_per_mtok` | Optional cost caps per job and per run; model prices for cost estimates |
+| `cost_caps_usd`, `prices_usd_per_mtok` | Optional cost caps per job and per 24 hours; model prices for cost estimates |
 | `runner` | Default agent tool, per-role tools, agent timeout, GitHub poll interval, and each tool's command template |
 
 ## Settings pages
@@ -72,11 +72,32 @@ want, and each tool's command and model names.
 
 **General**: git and shell, limits and cost caps, **Prices** and **Alerts**.
 
+### Cost caps
+
+Both caps are empty (off) by default. Set them under **Settings → General →
+Limits**.
+
+- **Cost cap per job:** a job that reaches it goes to you. The runner checks
+  between steps, and also every few seconds while an agent works when the tool
+  reports its usage as it goes (Codex does; Claude Code reports at the end of
+  each step). It ends the agent as soon as the job reaches the cap.
+- **Spend cap per 24 hours:** no new job starts once the agent runs of the
+  last 24 hours add up to it. Running jobs finish.
+- A cap needs a price for every model in use. If a job used a model with no
+  price, the factory can't tell what it cost, so the job stops with
+  `cost cap … can't be checked` until you add the price under **Prices** (or
+  remove the cap). Then press **Retry** on the job.
+
 ### Prices
 
 Prices are in USD per million tokens, one row per model. They let tools that
 report only tokens (Codex, for example) get a cost too. Models used on jobs
 without a price show up as one-click buttons.
+
+A row prices the model with exactly that name, and dated or versioned names of
+it (`claude-opus-5-5` also prices `claude-opus-5-5-20261101`). It doesn't
+price a different model whose name merely starts the same way: with a row for
+`gpt-5`, `gpt-5-mini` still needs its own row.
 
 - **Find** searches two free public price lists for the model:
   [OpenRouter's](https://openrouter.ai/models) and
@@ -99,6 +120,38 @@ without a price show up as one-click buttons.
   leaves alone.
 - The lists are downloaded only when you press Find or Refresh, then kept for
   a day in `factory/jobs/_prices/`. Nothing about you or your project is sent.
+- **Reprice past jobs:** a finished run keeps the cost it had with the prices
+  of that day, so changing a price doesn't change what past jobs cost. Press
+  **Reprice past jobs** (after **Save settings**) to apply the saved prices to
+  every past run, for example after correcting a wrong price. Costs a tool
+  reported itself never change. The same from a terminal:
+  `python factory/bin/job.py reprice`.
+
+### Cheaper hours
+
+When a model costs more at set hours (a price row with hours, like
+DeepSeek's), the runner can wait for the cheaper ones. Turn it on under
+**Settings → Agent tools → Cheaper hours**; it is off by default.
+
+- **Wait for cheaper hours before an agent starts:** a run that would start in
+  dearer hours waits until the price drops. It waits only when that saves at
+  least 5%.
+- **Wait at most** (1 to 24 hours, default 4): after that the run starts
+  whatever the price. If the price doesn't drop within that time, the run
+  starts at once.
+- A waiting job says so on its card, with the time it will start. Its page has
+  **Run now**, which starts it at today's price; that job doesn't wait again.
+  From a terminal: `python factory/bin/job.py run-now <job>`.
+- Only the start is timed: a run that begins in cheap hours may go on into dear
+  ones. A waiting job keeps its place, so with `concurrency` 1 the next issue
+  waits too. Pausing the job, or stopping the runner, ends the wait.
+- The runner needs to know the model to look up its price. For a tool with no
+  model names set (it uses its own default), the runner uses the model that
+  tool last reported, so the first run of a new tool never waits.
+- It works with `run.py` (the dashboard's **Start**). `/factory run` inside
+  Claude Code doesn't wait.
+
+In `config.json`: `"runner": {"off_peak": {"wait": true, "max_hours": 4}}`.
 
 **Reported cost** (Settings, Agent tools, a tool's **Advanced**): if a tool
 prints what a run cost, give a pattern such as `Cost: \$([0-9.]+)`. That amount
@@ -154,6 +207,28 @@ and the model names. Presets:
 | DeepSeek (`deepseek exec`) | Preset, **not verified**: DeepSeek's terminal agents differ; set the real command |
 
 After changing tools, run `python factory/bin/run.py doctor`.
+
+**The agent's shell.** The agents' instructions are written for bash. On
+Windows most tools give their agent Windows PowerShell, so the runner adds the
+differences to the prompt: no `&&`, how to quote a search pattern, how to cut
+long output. Claude Code's shell is bash on every system, so it gets none of
+that. If the runner guesses wrong for your tool, set `"shell": "powershell"` or
+`"shell": "bash"` on its entry under `runner.harnesses` in `config.json`
+(default `"auto"`).
+
+**What the runner copies into each prompt**, so agents don't spend turns
+fetching it:
+
+| Agent | Copied in |
+|---|---|
+| Implementer | The spec, its own notes, and the settings it needs (protected paths, checks, diff budget, migrate command). From round 2: the reviews that asked for changes, the failed gate result, or your feedback |
+| Reviewers | The spec, the implementer's notes, the gate's result, their own last review, and the change: commit, changed files and diff |
+| Approver | Intake's decision, the spec, the implementer's notes, your feedback, the round's gate result and reviews, and the change |
+
+A diff over 30,000 characters is cut to the files that fit, and the rest are
+named for the agent to read as needed. Agents with a dev-server port also get
+the exact commands for it, or are told there is none (or no Playwright for
+screenshots), so they don't find that out by failing.
 
 ## Alerts
 

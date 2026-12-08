@@ -37,7 +37,8 @@ MAX_BODY = 1_000_000
 MAX_FILE = 2_000_000
 MAX_LOG = 1_000_000
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
-CONTROL = {"pause": ["pause"], "stop": ["pause", "--now"], "resume": ["unpause"], "retry": ["retry"]}
+CONTROL = {"pause": ["pause"], "stop": ["pause", "--now"], "resume": ["unpause"], "retry": ["retry"],
+           "run-now": ["run-now"]}
 DASHBOARD = paths.FACTORY / "dashboard" / "index.html"
 STARTED_CODE = runstate.code_stamp()  # the page is read fresh on every request; this process's Python is not
 CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; "
@@ -129,6 +130,24 @@ def stopped_reason(job_id):
     return (body.splitlines() or ["stopped"])[0][:300]
 
 
+def waiting_for(job_id):
+    """What a job's next run waits for cheaper hours with ({role, model, until, saving}), or None.
+    The runner rewrites the note every few seconds while it waits; an old one is from a runner
+    that ended."""
+    runs = paths.job_dir(job_id) / "runs"
+    found = None
+    for f in sorted(runs.glob("*.waiting")) if runs.exists() else []:
+        try:
+            if time.time() - f.stat().st_mtime > cost.LIVE_FRESH:
+                continue
+            info = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(info, dict) and isinstance(info.get("until"), str) and (not found or info["until"] > found["until"]):
+            found = {k: info.get(k) for k in ("role", "model", "until", "saving")}
+    return found
+
+
 _cost_cache = {}
 TAIL_BYTES = 48 * 1024
 TAIL_LINES = 80
@@ -208,9 +227,11 @@ def load_config_raw():
 
 def state():
     cfg, errors = load_config_raw()
-    all_jobs = jobs.all_jobs()
+    broken = []
+    all_jobs = jobs.all_jobs(broken=broken)
     for j in all_jobs:  # display only
         j["stopped"] = stopped_reason(j["id"]) if j["stage"] in jobs.RUNNING else None
+        j["waiting"] = waiting_for(j["id"]) if j["stage"] in jobs.RUNNING and not j.get("run_now") else None
         live_cost(j, cfg)
     dirty = git(paths.REPO, "status", "--porcelain", "--", "factory/config.json", check=False).stdout.strip()
     return {
@@ -220,6 +241,7 @@ def state():
         "config_errors": errors,
         "config_dirty": bool(dirty),
         "jobs": all_jobs,
+        "broken_jobs": broken,
         "slots": {"used": sum(1 for j in all_jobs if j["stage"] in jobs.RUNNING and not j.get("paused")),
                   "total": cfg["concurrency"]},
         "runner": runstate.status(),
@@ -233,7 +255,7 @@ def job_files(job_id):
     d = paths.job_dir(job_id)
     out = []
     for p in sorted(d.rglob("*")):
-        if not p.is_file() or p.name in (".lock", "job.json") or p.suffix in (".tmp", ".live", ".reserved"):
+        if not p.is_file() or p.name in (".lock", "job.json") or p.suffix in (".tmp", ".live", ".reserved", ".waiting"):
             continue
         rel = p.relative_to(d).as_posix()
         entry = {"path": rel, "size": p.stat().st_size, "first_line": None, "summary": []}
@@ -351,7 +373,8 @@ class Handler(BaseHTTPRequestHandler):
                 if job_id:
                     job = jobs.load(job_id, locked=False)
                     live_cost(job, load_config_raw()[0])
-                    return self.send(HTTPStatus.OK, {"job": job, "files": job_files(job_id), "working": working(job_id)})
+                    return self.send(HTTPStatus.OK, {"job": job, "files": job_files(job_id), "working": working(job_id),
+                                                     "waiting": None if job.get("run_now") else waiting_for(job_id)})
                 return None
             if len(parts) == 4 and parts[:2] == ["api", "jobs"] and parts[3] == "file":
                 job_id = self.job_id(parts[2])
@@ -411,6 +434,15 @@ class Handler(BaseHTTPRequestHandler):
                 if why:
                     return self.fail(HTTPStatus.BAD_GATEWAY, f"the webhook didn't take it: {why}")
                 return self.send(HTTPStatus.OK, {"ok": True})
+            if url.path == "/api/prices/reprice":
+                # Past runs keep the estimate made when they finished; this applies the saved prices to them.
+                res = subprocess.run([sys.executable, str(paths.BIN / "job.py"), "reprice"], cwd=str(paths.REPO),
+                                     capture_output=True, text=True, encoding="utf-8", errors="replace")
+                if res.returncode != 0:
+                    return self.fail(HTTPStatus.CONFLICT, res.stderr.strip().removeprefix("job: ") or "reprice failed")
+                _cost_cache.clear()
+                lines = res.stdout.strip().splitlines()
+                return self.send(HTTPStatus.OK, {"message": lines[-1] if lines else "", "jobs": lines[:-1]})
             if url.path == "/api/pause":
                 if data.get("paused"):
                     paths.PAUSE.write_text(f"paused {jobs.now()} from the dashboard\n", encoding="utf-8")
@@ -437,7 +469,7 @@ class Handler(BaseHTTPRequestHandler):
                     return None
                 args = CONTROL.get(data.get("action"))
                 if not args:
-                    return self.fail(HTTPStatus.BAD_REQUEST, "action must be pause, stop, resume or retry")
+                    return self.fail(HTTPStatus.BAD_REQUEST, "action must be pause, stop, resume, retry or run-now")
                 ok, msg = job_script(args[0], job_id, None, *args[1:])
                 if not ok:
                     return self.fail(HTTPStatus.CONFLICT, msg)

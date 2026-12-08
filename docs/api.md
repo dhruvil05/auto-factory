@@ -21,12 +21,12 @@ POST bodies must be JSON objects sent with `Content-Type: application/json`
 | Method | Path | Body | Purpose |
 |---|---|---|---|
 | `GET` | `/` | | The dashboard page |
-| `GET` | `/api/state` | | Project, config, all jobs, slots, preflight, runner, recent alerts |
+| `GET` | `/api/state` | | Project, config, all jobs, jobs that can't be read (`broken_jobs`), slots, preflight, runner, recent alerts |
 | `GET` | `/api/jobs/<id>` | | One job, its files, and any running agents |
 | `GET` | `/api/jobs/<id>/file?path=<p>` | | A file inside the job folder: text as `{path, content}`, images as bytes |
 | `POST` | `/api/jobs/<id>/feedback` | `{text}` | Send feedback to a waiting job |
 | `POST` | `/api/jobs/<id>/reject` | `{text}` | Reject a job with a reason |
-| `POST` | `/api/jobs/<id>/control` | `{action}` | `pause`, `stop`, `resume` or `retry` one job |
+| `POST` | `/api/jobs/<id>/control` | `{action}` | `pause`, `stop`, `resume`, `retry` or `run-now` (don't wait for cheaper hours) one job |
 | `POST` | `/api/config` | `{config}` | Validate and save settings |
 | `GET` | `/api/config/history` | | Previous settings files |
 | `GET` | `/api/config/diff` | | Uncommitted `git diff` of `factory/config.json` |
@@ -40,6 +40,7 @@ POST bodies must be JSON objects sent with `Content-Type: application/json`
 | `POST` | `/api/alerts/test` | | Send a test alert to the webhook |
 | `GET` | `/api/prices/search?q=<model>[&refresh=1]` | | Search the public price lists: `{results: [{source, list, id, name, provider, input, cache_read?, output, schedule?, price}], lists, errors}` |
 | `GET` | `/api/prices/lookup?source=<list>:<id>[&refresh=1]` | | One list entry, and the same as a saved price (for **Refresh prices**) |
+| `POST` | `/api/prices/reprice` | `{}` | Estimate every past run again with the saved prices (for **Reprice past jobs**): `{message, jobs}` |
 
 `<id>` is a job id such as `045-add-a-priority-column`. Feedback and reject text
 must be non-empty and at most 20,000 characters.

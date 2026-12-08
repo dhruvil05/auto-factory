@@ -23,11 +23,12 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from factorylib import alerts, config, harness, jobs, paths  # noqa: E402
+from factorylib import alerts, config, harness, jobs, offpeak, paths  # noqa: E402
 from factorylib import runner as runstate  # noqa: E402
 from factorylib.files import atomic_write, first_line, header, section, summary_bullets  # noqa: E402
 from factorylib.proc import Refused, gh, gh_json, git  # noqa: E402
@@ -106,8 +107,52 @@ def warn(job_id, msg):
         out.write(f"- {jobs.now()} {msg}\n")
 
 
-def guard(job, role, main_before, wt_before):
-    """After an agent: the main checkout untouched; read-only roles left the code alone."""
+OWN_FILE = {"intake": "intake.md", "spec-writer": "spec.md", "implementer": "impl.md", "approver": "decision.md"}
+
+
+def evidence(job_id):
+    """The job folder's markdown outside runs/: what each agent and script leaves for the next
+    step to judge by (intake.md, spec.md, impl.md, reviews, checks, decision, feedback)."""
+    d, out = jdir(job_id), {}
+    for p in list(d.glob("*.md")) + list(d.glob("round-*/*.md")):
+        try:
+            out[p.relative_to(d).as_posix()] = p.read_bytes()
+        except OSError:
+            pass
+    return out
+
+
+def owned(job, role):
+    """The files in the job folder this role may write. Reviewers run side by side, so one
+    reviewer's run can't tell the others' files from its own: the round's review files."""
+    if role.startswith("reviewer-"):
+        return {f"round-{job['round']}/review-{r}.md" for r in ((job.get("agents") or {}).get("reviewers") or {})}
+    return {OWN_FILE.get(role)}
+
+
+def guard_evidence(job, role, before):
+    """Put back every job file the agent changed that isn't its own to write. An agent that
+    writes another step's verdict (its own review, say) doesn't get to keep it, and the job
+    then waits for a person to merge it."""
+    d, mine, after = jdir(job["id"]), owned(job, role), evidence(job["id"])
+    foreign = [f for f in sorted(set(before) | set(after)) if f not in mine and before.get(f) != after.get(f)]
+    for f in foreign:
+        if f in before:
+            (d / f).parent.mkdir(parents=True, exist_ok=True)
+            (d / f).write_bytes(before[f])
+        else:
+            (d / f).unlink(missing_ok=True)
+    if foreign:
+        why = f"{role} changed job files that aren't its own ({', '.join(foreign[:5])})"
+        warn(job["id"], f"{why}; they were put back, and this job now waits for you to merge it")
+        script("job", "hold-merge", job["id"], why)
+
+
+def guard(job, role, main_before, wt_before, files_before=None):
+    """After an agent: the main checkout untouched; read-only roles left the code alone;
+    nobody wrote another step's files in the job folder."""
+    if files_before is not None:
+        guard_evidence(job, role, files_before)
     changed = main_snapshot() - main_before
     if changed:
         raise Stop(f"{role} changed the main checkout ({', '.join(sorted(c[3:] for c in changed)[:5])}); "
@@ -125,16 +170,58 @@ def guard(job, role, main_before, wt_before):
 # ---- Agents -----------------------------------------------------------------
 
 
-def agent(job_id, role, task, tier, port_role=None):
+def wait_for_cheaper_hours(job_id, role, tier):
+    """With `runner.off_peak.wait` on: hold this run while its model is in dearer hours, until
+    the price drops or `max_hours` have passed. The job keeps its place meanwhile. It ends at
+    once when the setting is turned off, the job gets "run now" (job.py run-now), or the job or
+    the runner is paused or stopped."""
+    mark = jdir(job_id) / "runs" / f"{role}.waiting"  # not .json: those are run records
+    deadline, said = None, False
+    try:
+        while True:
+            cfg = config.load()
+            wait = cfg["runner"]["off_peak"]
+            job = load(job_id)
+            if not wait["wait"] or job.get("run_now"):
+                return
+            now = datetime.now(timezone.utc)
+            deadline = deadline or now + timedelta(hours=wait["max_hours"])
+            model, price = offpeak.price_for_run(cfg, role, tier)
+            found = offpeak.cheaper_at(price, now, deadline)
+            if not found:
+                return
+            if job.get("paused") or runstate.stop_request():
+                raise Paused(f"{role} was waiting for cheaper hours")
+            until, saving = found
+            try:
+                atomic_write(mark, json.dumps({"role": role, "model": model, "saving": saving, "beat": jobs.now(),
+                                               "until": until.strftime("%Y-%m-%dT%H:%M:%SZ")}) + "\n")
+            except OSError:
+                pass  # only what the dashboard shows
+            if not said:
+                said = True
+                say(f"{job_id}: {role} waits for cheaper hours, until {until:%H:%M} UTC ({model} costs about "
+                    f"{saving:.0%} less then); to run it now: job.py run-now {job_id}")
+            time.sleep(3)
+    finally:
+        mark.unlink(missing_ok=True)
+
+
+def agent(job_id, role, task, tier, port_role=None, files=(), since=None):
+    wait_for_cheaper_hours(job_id, role, tier)
     cfg = config.load()
     job = load(job_id)
     port = jobs.port_for(cfg, job, port_role) if port_role and job.get("worktree") else None
-    main_before, wt_before = main_snapshot(), worktree_state(job)
+    main_before, wt_before, files_before = main_snapshot(), worktree_state(job), evidence(job_id)
     name, _ = harness.harness_for(cfg, role)
     say(f"{job_id}: {role} → {name}" + (f" ({tier})" if tier else ""))
     rec = harness.run_agent(cfg, job, role, task, tier, port=port, role_for_port=port_role,
-                            should_stop=lambda: paused_now(job_id))
-    guard(load(job_id), role, main_before, wt_before)
+                            should_stop=lambda: paused_now(job_id), files=files, since=since)
+    guard(load(job_id), role, main_before, wt_before, files_before)
+    if rec.get("capped"):
+        cap = cfg["cost_caps_usd"]["job"]
+        script("job", "advance", job_id, "needs-human")
+        raise Stop(f"cost cap ${cap} reached (${rec['capped']:.2f} spent) while {role} was working")
     if rec.get("stopped"):
         raise Paused(f"{role} stopped" + (" with the runner" if runstate.stop_request() == "now" else ""))
     if rec["timed_out"]:
@@ -152,13 +239,13 @@ def tier(role, job, reviewer=None):
     return config.load()["models"].get(role)
 
 
-def with_retry(job_id, role, task, check, tier_name, port_role=None, what=""):
+def with_retry(job_id, role, task, check, tier_name, port_role=None, what="", files=(), since=None):
     """Run an agent; if `check()` is falsy afterwards, ask once more, then stop."""
-    agent(job_id, role, task, tier_name, port_role)
+    agent(job_id, role, task, tier_name, port_role, files, since)
     if check():
         return
     agent(job_id, role, f"{task}\nYour last run didn't leave {what}. Write it now, exactly as your instructions say.",
-          tier_name, port_role)
+          tier_name, port_role, files, since)
     if not check():
         raise Stop(f"{role} didn't write {what} after two tries")
 
@@ -172,7 +259,8 @@ def advance(job_id, stage):
         say(out)
         return True, ""
     if "cost cap" in err:
-        script("job", "advance", job_id, "needs-human")
+        if "can't be checked" not in err:  # reached: the job goes to a person
+            script("job", "advance", job_id, "needs-human")
         raise Stop(err)
     return False, err
 
@@ -256,21 +344,30 @@ def blocked_by_git(job_id):
     return bool(GIT_WRITE_BLOCK.search(section(jdir(job_id) / "impl.md", "Blocked") or ""))
 
 
+def feedback_files(d):
+    return sorted(d.glob("feedback-*.md"), key=lambda p: int(p.stem.split("-")[1]))
+
+
 def implement_task(job):
+    """(task, job files to copy into the prompt): what this round is for, and the files that say so."""
     n, d = job["round"], jdir(job["id"])
-    task = f"Implement round {n}."
+    task, files = f"Implement round {n}.", []
     if n > 1:
         prev = d / f"round-{n - 1}"
-        feedback = sorted(d.glob("feedback-*.md"), key=lambda p: int(p.stem.split("-")[1]))
+        feedback = feedback_files(d)
         if feedback and (d / "decision.md").exists() and feedback[-1].stat().st_mtime >= (d / "decision.md").stat().st_mtime:
             task += f" The user gave feedback: read {feedback[-1].name} and address it."
+            files = [feedback[-1].name, "decision.md", "merge-checks.md"]
         elif header(prev / "checks.md").get("GATE") == "FAIL" if (prev / "checks.md").exists() else False:
             task += f" The gate failed: read round-{n - 1}/checks.md and checks.log and fix it."
+            files = [f"round-{n - 1}/checks.md"]
         else:
             task += f" Round {n - 1} reviews are in round-{n - 1}/. Address every VERDICT: CHANGES."
+            files = [f"round-{n - 1}/{p.name}" for p in sorted(prev.glob("review-*.md"))
+                     if first_line(p) == "VERDICT: CHANGES"]
     if (d / "impl.md").exists():
         task += " If impl.md already covers this round, you are resuming: check git log and git status first."
-    return task
+    return task, files
 
 
 def step_intake(job):
@@ -301,8 +398,9 @@ def step_implement(job):
     jid = job["id"]
     d = jdir(jid)
     is_status = lambda: first_line(d / "impl.md") in ("STATUS: READY", "STATUS: BLOCKED")
-    with_retry(jid, "implementer", implement_task(job), is_status, tier("implementer", job),
-               "implementer", what="impl.md starting with STATUS: READY or STATUS: BLOCKED")
+    task, files = implement_task(job)
+    with_retry(jid, "implementer", task, is_status, tier("implementer", job),
+               "implementer", what="impl.md starting with STATUS: READY or STATUS: BLOCKED", files=files)
     if first_line(d / "impl.md") == "STATUS: BLOCKED" and blocked_by_git(jid):
         # Not a reason to ask a person: commit the work, then let the agent re-check its status once.
         sha = commit_for_agent(jid)
@@ -358,19 +456,24 @@ def step_review(job):
     errors, paused = [], []
 
     def task_for(r):
-        """From round 2: point the reviewer at what it already reviewed, so it checks only the changes."""
-        task = f"Review round {n}."
+        """(task, job files to copy in, commit already reviewed). From round 2: point the reviewer
+        at what it already reviewed, so it checks only the changes."""
+        task, files, since = f"Review round {n}.", [f"round-{n}/checks.md"], None
         if n > 1:
             code, out, _ = script("job", "reviewed", jid, r)
             parts = out.split()
             if code == 0 and len(parts) == 2 and parts[0].startswith("round-"):
                 task += f" Previous review: round {parts[0][6:]} at {parts[1]}."
-        return task
+                files.append(f"{parts[0]}/review-{r}.md")
+                since = parts[1]
+        return task, files, since
 
     def one(r):
         try:
-            with_retry(jid, f"reviewer-{r}", task_for(r), lambda: valid(r), tier(None, job, r),
-                       r if r in REVIEW_PORT_ROLES else None, what=f"round-{n}/review-{r}.md with a VERDICT line")
+            task, files, since = task_for(r)
+            with_retry(jid, f"reviewer-{r}", task, lambda: valid(r), tier(None, job, r),
+                       r if r in REVIEW_PORT_ROLES else None, what=f"round-{n}/review-{r}.md with a VERDICT line",
+                       files=files, since=since)
             script("job", "sync", jid)
         except Paused as e:
             paused.append(e)
@@ -395,10 +498,12 @@ def step_review(job):
 
 
 def step_approve(job):
-    jid = job["id"]
-    with_retry(jid, "approver", f"PR: #{job['pr']}. Final round: {job['round']}.",
+    jid, n = job["id"], job["round"]
+    files = ([p.name for p in feedback_files(jdir(jid))] + [f"round-{n}/checks.md"]
+             + [f"round-{n}/{p.name}" for p in sorted((jdir(jid) / f"round-{n}").glob("review-*.md"))])
+    with_retry(jid, "approver", f"PR: #{job['pr']}. Final round: {n}.",
                lambda: first_line(jdir(jid) / "decision.md") in ("APPROVE", "ESCALATE"),
-               tier("approver", job), what="decision.md starting with APPROVE or ESCALATE")
+               tier("approver", job), what="decision.md starting with APPROVE or ESCALATE", files=files)
     if first_line(jdir(jid) / "decision.md") == "APPROVE":
         step_merging(job)
     else:
@@ -542,7 +647,11 @@ def cmd_run(only_issue=None, watch=False):
             finished = [j for j, t in running.items() if not t.is_alive()]
             for jid in finished:
                 del running[jid]
-                say(f"{jid}: {load(jid)['stage']} (done for now)")
+                try:
+                    stage = load(jid)["stage"]
+                except (OSError, ValueError, jobs.NoJob):  # its file broke meanwhile: the others go on
+                    stage = "can't be read"
+                say(f"{jid}: {stage} (done for now)")
             request = runstate.stop_request()
             if request:
                 if not running:
@@ -630,6 +739,17 @@ def cmd_doctor():
         ok = harness.available(exe)
         problems += not ok
         print(f"{exe}: {'found' if ok else 'NOT FOUND'}")
+    # Not problems: the factory works without them, but agents then judge screens from code only.
+    if not cfg["env"]["dev_server"]:
+        print("dev server: not set, so agents check screens from the code only (Settings → Environment)")
+    elif harness.screenshots_ok() is False:
+        print("screenshots: Playwright isn't installed, so agents work without them "
+              "(pip install playwright, then python -m playwright install chromium)")
+    wait = runner["off_peak"]
+    timed = sorted(m for m, p in cfg["prices_usd_per_mtok"].items() if isinstance(p, dict) and p.get("schedule"))
+    if wait["wait"]:
+        print(f"cheaper hours: runs wait up to {wait['max_hours']} h for them"
+              + (f" ({', '.join(timed)})" if timed else "; no price has hours yet, so nothing waits"))
     for role in config.ROLES:
         if not (harness.AGENTS / f"{role}.md").exists():
             problems += 1

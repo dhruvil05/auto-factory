@@ -108,6 +108,12 @@ class ServeTest(unittest.TestCase):
         self.assertTrue((self.sb.repo / "factory/PAUSE").exists())
         self.assertEqual(self.call("/api/pause", {"paused": False})[1], {"paused": False})
 
+    def test_reprice_past_jobs(self):
+        status, data = self.call("/api/prices/reprice", {})
+        self.assertEqual(status, 200)
+        self.assertEqual(data["message"], "repriced 0 runs in 1 job")   # no agent runs yet: nothing to change
+        self.assertEqual(self.call("/api/prices/reprice", {}, token=False)[0], 401)
+
     def test_preflight(self):
         # the page posts with no body at all; that must work too
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/preflight", data=b"", method="POST")
@@ -143,6 +149,29 @@ class ServeTest(unittest.TestCase):
         self.assertEqual(job["stopped"], "intake (claude) failed: not signed in")
         self.assertEqual(self.call(f"/api/jobs/{self.job_id}/control", {"action": "retry"})[0], 200)
         self.assertFalse(stopped.exists())
+
+    def test_waiting_for_cheaper_hours_and_run_now(self):
+        """The runner's note about a run it holds for cheaper hours is shown, until Run now."""
+        mark = self.sb.jobdir(self.job_id) / "runs" / "intake.waiting"
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.write_text(json.dumps({"role": "intake", "model": "deepseek-flash", "saving": 0.5,
+                                    "until": "2026-12-04T10:00:00Z", "beat": "2026-12-04T08:00:00Z"}), encoding="utf-8")
+        try:
+            want = {"role": "intake", "model": "deepseek-flash", "saving": 0.5, "until": "2026-12-04T10:00:00Z"}
+            job = next(j for j in self.call("/api/state")[1]["jobs"] if j["id"] == self.job_id)
+            self.assertEqual(job["waiting"], want)
+            detail = self.call(f"/api/jobs/{self.job_id}")[1]
+            self.assertEqual(detail["waiting"], want)
+            self.assertNotIn("runs/intake.waiting", [f["path"] for f in detail["files"]])  # not one of the job's files
+            status, out = self.call(f"/api/jobs/{self.job_id}/control", {"action": "run-now"})
+            self.assertEqual(status, 200, out)
+            self.assertTrue(out["job"]["run_now"])
+            # the runner takes a moment to see it; the page already stops saying the job waits
+            self.assertIsNone(self.call(f"/api/jobs/{self.job_id}")[1]["waiting"])
+            job = next(j for j in self.call("/api/state")[1]["jobs"] if j["id"] == self.job_id)
+            self.assertIsNone(job["waiting"])
+        finally:
+            mark.unlink(missing_ok=True)
 
     def test_runner_status_and_issue_images(self):
         status, data = self.call("/api/runner")

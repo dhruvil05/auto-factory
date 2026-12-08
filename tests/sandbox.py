@@ -8,6 +8,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import ghstate
+
 HERE = Path(__file__).resolve().parent
 PACKAGE = HERE.parent
 PY = sys.executable
@@ -75,17 +77,20 @@ class Sandbox:
         (self.repo / "factory" / "config.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 
     def gh(self):
-        return json.loads(self.gh_state.read_text(encoding="utf-8"))
+        with ghstate.locked(self.gh_state):
+            return ghstate.read(self.gh_state)
 
     def put_gh(self, s):
-        self.gh_state.write_text(json.dumps(s), encoding="utf-8")
+        with ghstate.locked(self.gh_state):
+            ghstate.write(self.gh_state, s)
 
     def add_issue(self, n, title, body="Please do it.", labels=("factory",), author="ops-lead"):
-        s = self.gh()
-        s["issues"][str(n)] = {"number": n, "title": title, "body": body, "state": "OPEN",
-                               "url": f"https://example.test/issues/{n}", "author": {"login": author},
-                               "labels": [{"name": lb} for lb in labels], "comments": []}
-        self.put_gh(s)
+        with ghstate.locked(self.gh_state):   # a runner may be calling the fake gh right now
+            s = ghstate.read(self.gh_state)
+            s["issues"][str(n)] = {"number": n, "title": title, "body": body, "state": "OPEN",
+                                   "url": f"https://example.test/issues/{n}", "author": {"login": author},
+                                   "labels": [{"name": lb} for lb in labels], "comments": []}
+            ghstate.write(self.gh_state, s)
 
     def jobdir(self, job_id):
         return self.repo / "factory" / "jobs" / job_id

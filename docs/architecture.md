@@ -61,7 +61,9 @@ flowchart LR
   intake or `VERDICT: PASS|CHANGES` from a reviewer.
 - **`job.py`** is the only writer of `job.json`. It checks the files that justify
   each stage change, and performs the GitHub side effects that belong to it
-  (labels, comments, the worktree, the job's environment, the merge).
+  (labels, comments, the worktree, the job's environment, the merge). It keeps
+  its own copy of each `job.json` under `.git/auto-factory/` and trusts only
+  that copy.
 - **`gate.py`** is deterministic: no agent decides whether checks passed.
 - **`serve.py`** reads job state, edits `config.json`, and starts or stops the runner.
 
@@ -213,6 +215,29 @@ marked `None` or `No UI` switch checks off.
   `gh pr merge`. The factory never deploys.
 - Auto-merge starts off for every risk level; high risk and data, access and
   integration changes always go to a human.
+- An agent can't promote its own work. A `job.json` changed by anything but
+  `job.py` is put back from job.py's own copy. The runner puts back any job
+  file an agent changed that isn't its own to write (its own review, the
+  gate's result, the decision). Either way the job then waits for a person to
+  merge it.
+- Risk and areas are fixed once intake has routed the job, and auto-merge is
+  checked against today's settings again at merge time.
+- Only the commit the gate passed can merge: a commit made after the gate
+  sends the job to a person, and `gh pr merge` names the exact commit.
+- A cost cap that can't see a cost stops the job instead of counting it as $0,
+  and the runner ends an agent that takes its job past the cap.
+
+## When things break
+
+- `job.json` is written through a temporary file and flushed to the disk, and
+  `job.py` has its own second copy. A file cut short by a crash is written
+  again from that copy.
+- A job whose files can't be read at all is left out and named in a bar on the
+  dashboard. The other jobs go on; new issues wait until you fix or delete it.
+- A stage change that fails halfway (GitHub unreachable, a label that doesn't
+  stick) isn't saved, and can be made again without a second comment on the
+  issue or the PR.
+- One job that stops with an error never stops the runner or the other jobs.
 - Each job gets its own worktree, database, ports and `.env`; anything pointing
   at a host off this machine is refused before a command runs.
 - The gate reads the main checkout's settings, so a branch cannot change its own

@@ -65,3 +65,15 @@ def hold(path, timeout=120):
             raise TimeoutError(f"{path} is locked by another factory process")
         time.sleep(0.1)
     _held[key] = f
+
+
+def release_all():
+    """Give back every lock this process holds. For a command that stays alive between
+    passes (`job.py wait`): other commands must not wait on it while it sleeps."""
+    for key in list(_held):
+        f = _held.pop(key)
+        try:
+            _unlock(f)
+        except OSError:
+            pass
+        f.close()

@@ -136,6 +136,24 @@ button.status:hover{background:var(--hover);color:var(--ink)}
 .imgview{display:block;max-width:100%;height:auto;margin:0 auto;border:1px solid var(--line);border-radius:8px;background:var(--card)}
 .netbar{background:var(--fail-bg);color:var(--red);border-top:1px solid var(--red-line);font-size:13px}
 .netbar>div{padding:8px 32px}
+.netbar a{color:inherit;font-weight:600}
+.netbar ul{margin:4px 0 0;padding-left:18px}
+.needs{position:relative;display:flex}
+.needs:empty{display:none}
+.needs-b{gap:8px;white-space:nowrap}
+.needs-b .count{min-width:20px;height:18px;padding:0 6px}
+.needs-p{position:absolute;right:0;top:calc(100% + 8px);z-index:40;width:min(400px,calc(100vw - 32px));max-height:min(64vh,520px);overflow-y:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:6px;display:flex;flex-direction:column;gap:2px}
+.needs-h{margin:0;padding:8px 10px 6px;font-size:12px;font-weight:600;color:var(--mute)}
+.need{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:8px;color:var(--ink);text-decoration:none}
+.need:hover,.need:focus-visible{background:var(--hover)}
+.need-t{font-size:14px;font-weight:600;line-height:20px;display:flex;gap:8px;min-width:0}
+.need-t .ref{color:var(--mute);font-weight:500;flex:0 0 auto}
+.need-t span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.need-s{display:flex;flex-direction:column;align-items:flex-start;gap:6px;font-size:12px;line-height:18px;color:var(--ink2)}
+.need-s>span:last-child{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.runnote{margin:0}
+.runnote .btn{flex:0 0 auto}
+#board-note:empty{display:none}
 .oldbar{background:var(--sand);color:var(--sand-ink2);border-top:1px solid var(--sand-line);font-size:13px}
 .oldbar>div{padding:8px 32px}
 .fixturebar{background:var(--accent-bg);color:var(--accent-ink);font-size:13px}
@@ -755,6 +773,9 @@ button.lg-l:hover{filter:brightness(.97);text-decoration:underline}
   .hdr-actions{gap:8px}
   .hdr-actions .status span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   .netbar>div,.fixturebar>div,.oldbar>div{padding:8px 16px}
+  .needs{position:static}
+  .needs-p{position:fixed;left:16px;right:16px;top:var(--needs-top,112px);width:auto}
+  .lane-you.has{order:-1}
   .snav-wrap{max-width:none;flex-basis:100%;position:static}
   .bhead h1{font-size:20px}
   .bhead{align-items:flex-start}
@@ -971,12 +992,12 @@ function storeDel(k) { try { window.sessionStorage.removeItem(k); } catch (e) { 
 function $(id) { return document.getElementById(id); }
 
 var toastTimer = null;
-function toast(text) {
+function toast(text, ms) {
   var t = $('toast');
   if (!t) return;
   t.innerHTML = '<div>' + esc(text) + '</div>';
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(function () { t.innerHTML = ''; }, 4500);
+  toastTimer = setTimeout(function () { t.innerHTML = ''; }, ms || 4500);
 }
 
 function errText(r, fallback) {
@@ -1117,7 +1138,18 @@ function verdictCls(v) {
   if (/^(SKIP|OFF)/.test(v)) return 'pend';
   return 'info';
 }
+/* A job the runner stopped (an error, a cost cap, a tool that failed) waits for a person as much
+   as an escalated one, whatever stage it stopped in. A paused job was paused on purpose. */
+function isStopped(j) { return RUNNING.indexOf(j.stage) >= 0 && !!j.stopped && !j.paused; }
+function needsYou(j) { return WAITING.indexOf(j.stage) >= 0 || isStopped(j); }
+/* The ones only the operator can move on (a needs-info job waits for the issue's author). */
+function onYou(j) { return isStopped(j) || j.stage === 'needs-human'; }
+function needsList() {
+  var rank = function (j) { return isStopped(j) ? 0 : j.held ? 1 : 2; };
+  return jobsList().filter(onYou).sort(function (a, b) { return rank(a) - rank(b) || (toMs(a.started) || 0) - (toMs(b.started) || 0); });
+}
 function waitingKind(j) {
+  if (isStopped(j)) return { t: 'Stopped · ' + stageLabel(j.stage), c: 'fail' };
   if (j.stage === 'needs-info') return { t: 'Asked the author', c: 'pend' };
   if (j.held) return { t: 'Approved · needs your merge', c: 'warn' };
   return { t: 'Escalated', c: 'fail' };
@@ -1254,6 +1286,7 @@ function headerHTML() {
     '</nav>' +
     '<div class="hdr-actions">' +
       '<span id="h-status" role="status"></span>' +
+      '<div class="needs" id="h-needs"></div>' +
       '<button type="button" class="btn btn-sm" id="h-runner" data-action="runner-toggle"></button>' +
       '<button type="button" class="btn btn-sm" id="h-pause" data-action="toggle-pause"></button>' +
       '<button type="button" class="icon-btn" id="h-theme" data-action="toggle-theme"></button>' +
@@ -1286,6 +1319,28 @@ function authHTML() {
     '</div></main>';
 }
 
+/* The jobs that wait for you, one click away on every tab; it stays until they are dealt with. */
+function needsHTML() {
+  var list = needsList(), n = list.length;
+  if (!n) { app.needsOpen = false; return ''; }
+  var h = '<button type="button" class="btn btn-sm needs-b" id="h-needs-b" data-action="needs-toggle" aria-expanded="' + (app.needsOpen ? 'true' : 'false') +
+    '" aria-controls="h-needs-p" title="' + esc(plural(n, 'job') + (n === 1 ? ' waits' : ' wait') + ' for you') + '"><span class="count warn">' + n + '</span><span>Needs you</span></button>';
+  if (!app.needsOpen) return h;
+  return h + '<div class="needs-p" id="h-needs-p" role="group" aria-label="Jobs that need you"><p class="needs-h">' + esc(plural(n, 'job') + (n === 1 ? ' waits' : ' wait') + ' for you') + '</p>' +
+    list.map(function (j) {
+      var k = waitingKind(j);
+      return '<a class="need" href="' + esc(jobHref(j)) + '"><span class="need-t"><span class="ref mono">' + esc(issueRef(j)) + '</span><span>' + esc(jobTitle(j)) + '</span></span>' +
+        '<span class="need-s">' + chip(k.t, k.c, 'sm') + '<span>' + esc(waitingAsk(j)) + '</span></span></a>';
+    }).join('') + '</div>';
+}
+function needsToggle(open) {
+  app.needsOpen = open === undefined ? !app.needsOpen : open;
+  var b = $('h-needs-b');
+  if (b) document.documentElement.style.setProperty('--needs-top', Math.round(b.getBoundingClientRect().bottom + 8) + 'px');
+  setHTML($('h-needs'), needsHTML());
+  if (app.needsOpen) { var first = document.querySelector('#h-needs-p .need'); if (first) first.focus(); }
+}
+
 function renderAll() {
   var root = $('root');
   if (!root) return;
@@ -1315,6 +1370,7 @@ function updateHeader() {
   setHTML($('tab-dot'), isDirty() ? ' <span class="dot" aria-hidden="true"></span><span class="visually-hidden">(unsaved changes)</span>' : '');
   var st = runStatus();
   setHTML($('h-status'), st ? '<button type="button" class="status s-' + st.c + '" data-action="runner-log" title="' + esc(st.t + ': open the runner log') + '"><i aria-hidden="true"></i><span>' + esc(st.t) + '</span></button>' : '');
+  setHTML($('h-needs'), needsHTML());
   var rb = $('h-runner'), rn = obj(app.state && app.state.runner), rk = runnerButton(rn);
   setHTML(rb, rk.icon + '<span>' + esc(app.runnerBusy ? rk.busy : rk.label) + '</span>');
   rb.className = 'btn btn-sm' + (rk.danger ? ' btn-danger' : '');
@@ -1336,6 +1392,15 @@ function updateHeader() {
   /* a serve.py older than this page doesn't report it at all: that is out of date too */
   else if (app.state && !app.fixture && (app.state.server_outdated || !('server_outdated' in app.state))) bars += '<div class="oldbar" role="status"><div>The factory was updated after this dashboard server started, so some numbers come from its old code. ' +
     'In the terminal running <span class="mono">serve.py</span>, press Ctrl+C, start it again and open the new link.</div></div>';
+  var cfgErr = app.state ? arr(app.state.config_errors) : [];
+  if (cfgErr.length) bars += '<div class="netbar" role="alert"><div><b>The settings file (factory/config.json) isn\'t valid, so the factory can\'t run.</b> ' +
+    'What this page shows for these values is not what the file says. <a href="#/settings/' + esc(app.lastSection || 'checks') + '">Open Settings</a>, correct them and press Save settings, or fix the file by hand.' +
+    '<ul>' + cfgErr.slice(0, 5).map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + (cfgErr.length > 5 ? '<li>and ' + (cfgErr.length - 5) + ' more</li>' : '') + '</ul></div></div>';
+  var brokenJobs = app.state ? arr(app.state.broken_jobs) : [];
+  if (brokenJobs.length) bars += '<div class="netbar" role="alert"><div>' + (brokenJobs.length === 1 ? 'One job' : brokenJobs.length + ' jobs') +
+    ' can\'t be read and ' + (brokenJobs.length === 1 ? 'is' : 'are') + ' left out. The other jobs go on, and new issues wait until this is fixed: ' +
+    brokenJobs.map(function (b) { return '<span class="mono">' + esc(b.id) + '</span>'; }).join(', ') +
+    '. Put <span class="mono">job.json</span> back from a backup, or delete the folder under <span class="mono">factory/jobs/</span> to start that issue again.</div></div>';
   setHTML(nb, bars);
 }
 
@@ -1347,7 +1412,7 @@ function setHTML(el, html) {
 }
 
 function setTitle() {
-  var pn = projectName(), t = 'auto-factory';
+  var pn = projectName(), t = 'auto-factory', waits = app.state ? needsList().length : 0;
   if (app.route.name === 'board') t = (pn ? pn + ' · ' : '') + 'Board · auto-factory';
   else if (app.route.name === 'dashboard') t = (pn ? pn + ' · ' : '') + 'Dashboard · auto-factory';
   else if (app.route.name === 'settings') {
@@ -1357,7 +1422,7 @@ function setTitle() {
     var j = app.job && app.job.job;
     t = j ? issueRef(j) + ' ' + jobTitle(j) + ' · auto-factory' : 'Job · auto-factory';
   }
-  document.title = t;
+  document.title = (waits ? '(' + waits + ') ' : '') + t;  /* seen on the tab, whatever page is open */
 }
 
 function renderView() {
@@ -1394,10 +1459,10 @@ function withFocus(fn) {
 function boardData() {
   var all = jobsList(), words = str(app.boardQuery).toLowerCase().split(/\s+/).filter(Boolean);
   var jobs = words.length ? all.filter(function (j) { return jobMatches(j, words); }) : all;
-  var running = jobs.filter(function (j) { return RUNNING.indexOf(j.stage) >= 0; });
-  var waiting = jobs.filter(function (j) { return WAITING.indexOf(j.stage) >= 0; });
+  var running = jobs.filter(function (j) { return RUNNING.indexOf(j.stage) >= 0 && !isStopped(j); });
+  var waiting = jobs.filter(needsYou);
   var finished = jobs.filter(function (j) { return RUNNING.indexOf(j.stage) < 0 && WAITING.indexOf(j.stage) < 0; });
-  var rank = function (j) { return j.stage === 'needs-human' ? (j.held ? 0 : 1) : 2; };
+  var rank = function (j) { return isStopped(j) ? 0 : j.stage === 'needs-human' ? (j.held ? 1 : 2) : 3; };
   waiting.sort(function (a, b) { return rank(a) - rank(b) || (toMs(a.started) || 0) - (toMs(b.started) || 0); });
   running.sort(function (a, b) { return pipeIndex(b.stage) - pipeIndex(a.stage) || (toMs(a.started) || 0) - (toMs(b.started) || 0); });
   finished.sort(function (a, b) { return (toMs(b.ended || b.started) || 0) - (toMs(a.ended || a.started) || 0); });
@@ -1408,14 +1473,14 @@ function jobMatches(j, words) {
   var hay = [jobTitle(j), issueRef(j), j.issue !== undefined && j.issue !== null ? '#' + j.issue : '', j.id, j.stage, stageLabel(j.stage),
     j.pr !== undefined && j.pr !== null ? 'pr #' + j.pr + ' pr' + j.pr : '', riskOf(j) || '', riskOf(j) ? 'risk ' + riskOf(j) : '',
     surfacesOf(j).join(' '), j.paused ? 'paused' : '', j.stopped ? 'stopped' : '', j.held ? 'held approved' : '',
-    WAITING.indexOf(j.stage) >= 0 ? 'waiting needs you' : ''].join(' ').toLowerCase();
+    needsYou(j) ? 'waiting needs you' : ''].join(' ').toLowerCase();
   return words.every(function (w) { return hay.indexOf(w) >= 0; });
 }
 function boardSummaryHTML(all) {
   var running = 0, waiting = 0, merged = 0, total = 0, partial = false, tokens = 0;
   all.forEach(function (j) {
-    if (RUNNING.indexOf(j.stage) >= 0) running++;
-    if (WAITING.indexOf(j.stage) >= 0) waiting++;
+    if (RUNNING.indexOf(j.stage) >= 0 && !isStopped(j)) running++;
+    if (needsYou(j)) waiting++;
     if (j.stage === 'merged') merged++;
     var c = num(obj(j.cost).exact_usd) !== null ? num(obj(j.cost).exact_usd) : jobCost(j);
     if (c !== null) total += c;
@@ -1465,8 +1530,32 @@ function boardHTML() {
       '<button type="button" class="seg-b" id="view-board" data-action="set-view" data-view="board" aria-pressed="' + (view === 'board') + '">' + ICON.cols + '<span>Board</span></button>' +
       '<button type="button" class="seg-b" id="view-list" data-action="set-view" data-view="list" aria-pressed="' + (view === 'list') + '">' + ICON.list + '<span>List</span></button>' +
     '</div></div></div>' +
+    '<div id="board-note">' + runnerNoteHTML() + '</div>' +
     '<p class="bfound" id="board-found" role="status">' + boardFoundHTML(d) + '</p>' +
     '<div class="board-body" id="board-body">' + boardBodyHTML(d) + '</div></main>';
+}
+/* With the runner off nothing moves, and a grey dot in the header is easy to miss. Hidden while
+   the factory is paused or has no check steps (other messages cover those), and for someone who
+   runs the agents another way (/factory in Claude Code) and pressed Hide. */
+var RUNNOTE_KEY = 'auto-factory-runner-note';
+function runnerNoteHidden() {
+  try { return window.localStorage.getItem(RUNNOTE_KEY) === 'hidden'; } catch (e) { return false; }
+}
+function runnerNoteHide(hide) {
+  try { if (hide) window.localStorage.setItem(RUNNOTE_KEY, 'hidden'); else window.localStorage.removeItem(RUNNOTE_KEY); } catch (e) { /* storage blocked */ }
+}
+function runnerNoteHTML() {
+  var s = app.state, rn = obj(s && s.runner);
+  if (!s || !s.runner || s.paused || gateBlocked(s.config) || arr(s.config_errors).length) return '';
+  if (rn.running) { if (runnerNoteHidden()) runnerNoteHide(false); return ''; }  /* next time it is off, say so again */
+  if (runnerNoteHidden()) return '';
+  var idle = jobsList().filter(function (j) { return RUNNING.indexOf(j.stage) >= 0 && !j.paused && !isStopped(j); }).length;
+  var text = idle ? '<b>The runner is off</b>, so ' + (idle === 1 ? 'the job in progress isn\'t' : 'the ' + idle + ' jobs in progress aren\'t') + ' moving.'
+    : '<b>The runner is off.</b> New issues, answers and feedback are picked up once it runs.';
+  return '<div class="banner runnote" role="status"><span>' + text + '</span>' +
+    '<button type="button" class="btn btn-sm btn-primary" data-action="runner-toggle"' + (app.runnerBusy || app.fixture ? ' disabled' : '') + '>' + ICON.play +
+    '<span>' + (app.runnerBusy ? 'Starting…' : 'Start the runner') + '</span></button>' +
+    '<button type="button" class="btn btn-sm" data-action="runner-note-hide" title="For when you run the agents another way, such as /factory run in Claude Code. It shows again after the runner has run.">Hide</button></div>';
 }
 /* Refresh the board in place: the search box keeps its text and caret, and every lane (or the
    list) keeps its scroll position. A new view or a first visit draws it whole. */
@@ -1482,6 +1571,7 @@ function renderBoard() {
   body.querySelectorAll('[data-scroll]').forEach(function (el) { keep[el.getAttribute('data-scroll')] = el.scrollTop; });
   keep.body = body.scrollTop;
   setHTML($('board-summary'), boardSummaryHTML(d.all));
+  setHTML($('board-note'), runnerNoteHTML());
   setHTML($('board-found'), boardFoundHTML(d));
   setHTML(body, boardBodyHTML(d));
   body.querySelectorAll('[data-scroll]').forEach(function (el) { var k = keep[el.getAttribute('data-scroll')]; if (k) el.scrollTop = k; });
@@ -1499,7 +1589,7 @@ var LANES = [
   { key: 'plan', name: 'Planning', hint: 'Intake and spec', stages: ['intake', 'spec'] },
   { key: 'build', name: 'Building', hint: 'Implement and gate', stages: ['implement', 'gate'] },
   { key: 'review', name: 'Reviewing', hint: 'Review and approval', stages: ['review', 'approve', 'merging'] },
-  { key: 'you', name: 'Needs you', hint: 'Merge, answer or decide', stages: WAITING },
+  { key: 'you', name: 'Needs you', hint: 'Merge, answer, decide or retry', stages: WAITING },
   { key: 'done', name: 'Done', hint: 'Merged or rejected', stages: TERMINAL }
 ];
 
@@ -1519,14 +1609,15 @@ function setBoardView(v) {
 function kanbanHTML(running, waiting, finished, searching) {
   var all = running.concat(waiting).concat(finished);
   return '<div class="kanban" role="list" aria-label="Jobs by stage">' + LANES.map(function (lane) {
-    var cards = all.filter(function (j) { return lane.stages.indexOf(j.stage) >= 0; });
+    var mine = function (j) { return lane.key === 'you' ? needsYou(j) : !isStopped(j) && lane.stages.indexOf(j.stage) >= 0; };
+    var cards = all.filter(mine);
     var extra = '';
     if (lane.key === 'done' && !app.finishedAll && !searching && cards.length > FINISHED_SHOWN) {
       extra = '<button type="button" class="btn btn-sm more" data-action="show-finished">Show all ' + cards.length + '</button>';
       cards = cards.slice(0, FINISHED_SHOWN);
     }
-    var hid = 'lane-' + lane.key, n = all.filter(function (j) { return lane.stages.indexOf(j.stage) >= 0; }).length;
-    return '<section class="lane lane-' + lane.key + '" role="listitem" aria-labelledby="' + hid + '">' +
+    var hid = 'lane-' + lane.key, n = all.filter(mine).length;
+    return '<section class="lane lane-' + lane.key + (n ? ' has' : '') + '" role="listitem" aria-labelledby="' + hid + '">' +
       '<div class="lane-h"><h2 id="' + hid + '">' + esc(lane.name) + '</h2><span class="count' + (lane.key === 'you' && n ? ' warn' : '') + '">' + n +
       '<span class="visually-hidden"> jobs</span></span></div>' +
       '<p class="lane-hint">' + esc(lane.hint) + '</p>' +
@@ -1538,7 +1629,7 @@ function kanbanHTML(running, waiting, finished, searching) {
 function kanbanCard(j, lane) {
   var top = '<div class="kc-top"><span class="ref mono">' + esc(issueRef(j)) + '</span><span>' + esc(lane === 'done' ? ago(j.ended || j.started) : elapsed(j)) + '</span></div>';
   var title = '<div class="kc-title">' + esc(jobTitle(j)) + '</div>';
-  var tags = ctlChip(j, 'sm') + riskChip(j, 'sm') + surfacesOf(j).map(function (s) { return chip(s, 'info', 'sm'); }).join('');
+  var tags = (lane === 'you' ? '' : ctlChip(j, 'sm')) + riskChip(j, 'sm') + surfacesOf(j).map(function (s) { return chip(s, 'info', 'sm'); }).join('');
   var body = '';
   if (lane === 'you') {
     var k = waitingKind(j);
@@ -1565,7 +1656,12 @@ function ctlChip(j, extra) {
   if (TERMINAL.indexOf(j.stage) >= 0) return '';
   if (j.paused) return chip('Paused', 'warn', extra);
   if (j.stopped) return chip('Stopped', 'fail', extra);
+  if (j.waiting && j.waiting.until) return chip('Waits for cheaper hours · ' + fmtClock(j.waiting.until), 'pend', extra);
   return '';
+}
+function fmtClock(iso) {
+  var t = toMs(iso);
+  return isFinite(t) ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
 }
 
 function boardSec(id, title, n, cls, body) {
@@ -1601,6 +1697,10 @@ function amReason(j) {
 }
 
 function waitingAsk(j) {
+  if (isStopped(j)) {
+    var why = str(j.stopped).trim();
+    return (why ? why + (/[.!?:]$/.test(why) ? '' : '.') : 'The runner stopped this job.') + ' Open it to see what happened, fix the cause, then press Retry.';
+  }
   if (j.stage === 'needs-info') return 'Intake asked the author a question on the issue. The job continues when they reply.';
   if (j.held) return 'Checks and reviews passed. Auto-merge is off' + amReason(j) + ', so merge the PR on GitHub to approve it.';
   return 'The factory stopped and needs your call. Open it to read why, then send feedback or reject it.';
@@ -1685,7 +1785,7 @@ function loadJob(id, quiet) {
     app.jobBusy = false;
     if (app.route.name !== 'job' || app.route.id !== id) return;
     if (r.ok && r.data && r.data.job && typeof r.data.job === 'object') {
-      app.job = { job: r.data.job, files: arr(r.data.files), working: arr(r.data.working), id: id };
+      app.job = { job: r.data.job, files: arr(r.data.files), working: arr(r.data.working), waiting: r.data.waiting || null, id: id };
       app.jobErr = null;
     } else if (r.status === 404) {
       app.job = null;
@@ -1829,7 +1929,7 @@ function hydrateRunner(files) {
       var w = app.fileCache[cacheKey(wn.path, wn.size)];
       var items = typeof w === 'string' ? w.split(/\r?\n/).map(function (l) { return l.replace(/^-\s*/, '').trim(); }).filter(Boolean) : [];
       h += '<section class="alert alert-warn" aria-labelledby="h-runwarn"><span class="alert-icon" aria-hidden="true">!</span><div class="alert-body">' +
-        '<h2 id="h-runwarn">Runner warnings</h2>' +
+        '<h2 id="h-runwarn">Warnings</h2>' +
         (items.length ? '<ul class="alert-list">' + items.slice(-5).map(function (l) {
           var m = l.match(/^(\S+Z)\s+(.*)$/);
           return '<li>' + esc(m ? m[2] : l) + (m ? ' <span class="mute">· ' + esc(fmtWhen(m[1])) + '</span>' : '') + '</li>';
@@ -1896,6 +1996,14 @@ function jobControlsHTML(j) {
       '. It won\'t move until you resume it; other jobs carry on.</p><div class="btnrow">' + b('resume', ICON.play, busy ? 'Resuming…' : 'Resume') + '</div></div>';
   }
   if (RUNNING.indexOf(j.stage) >= 0) {
+    /* the runner holds the next run for cheaper hours (Settings → Agent tools → Cheaper hours) */
+    var w = app.job && app.job.job === j ? app.job.waiting : null;
+    if (w && w.until) {
+      var less = num(w.saving) ? ', when ' + esc(w.model || 'its model') + ' costs about ' + Math.round(w.saving * 100) + '% less' : '';
+      return '<div class="jctl is-paused" role="group" aria-label="Job controls"><p><strong>Waiting for cheaper hours.</strong> The ' +
+        esc(roleLabel(str(w.role)).toLowerCase()) + ' starts ' + esc(fmtWhen(w.until)) + less + '. Run now starts it at today\'s price, and this job stops waiting.</p>' +
+        '<div class="btnrow">' + b('run-now', ICON.play, busy ? 'Starting…' : 'Run now', 'btn-primary') + b('pause', ICON.pause, 'Pause') + '</div></div>';
+    }
     return '<div class="jctl" role="group" aria-label="Job controls"><p>Pause lets the step in progress finish, then holds this job. Stop now ends its running agent; that step starts over when you resume.</p>' +
       '<div class="btnrow">' + b('pause', ICON.pause, 'Pause') + b('stop', ICON.stop, 'Stop now', 'btn-danger') + '</div></div>';
   }
@@ -1908,10 +2016,11 @@ function jobControlsHTML(j) {
 
 var CTL_ASK = {
   stop: 'End this job\'s running agent now? Its step starts over when you resume the job. Other jobs keep running.',
-  pause: '', resume: '', retry: ''
+  pause: '', resume: '', retry: '', 'run-now': ''
 };
 var CTL_DONE = { pause: 'Job paused: it stops after the step it is on.', stop: 'Job stopped. Resume it when you are ready.',
-  resume: 'Job resumed. The runner picks it up within seconds.', retry: 'Retrying. The runner picks it up within seconds.' };
+  resume: 'Job resumed. The runner picks it up within seconds.', retry: 'Retrying. The runner picks it up within seconds.',
+  'run-now': 'Starting now. This job no longer waits for cheaper hours.' };
 function jobControl(action) {
   if (app.ctlBusy || app.route.name !== 'job' || !CTL_DONE[action]) return;
   if (CTL_ASK[action] && !window.confirm(CTL_ASK[action])) return;
@@ -1922,6 +2031,7 @@ function jobControl(action) {
     app.ctlBusy = false;
     if (r.ok && r.data && r.data.job && app.job && app.job.id === id) {
       app.job.job = r.data.job;
+      if (action === 'run-now') app.job.waiting = null;
       toast(CTL_DONE[action] + (action !== 'pause' && action !== 'stop' && !obj(app.state && app.state.runner).running ? ' (Start the runner to run it.)' : ''));
     } else if (r.status !== 401 && r.status !== 403) {
       toast(errText(r, 'That didn\'t work'));
@@ -2144,7 +2254,7 @@ var FILE_DESC = {
   'issue.md': 'The issue, quoted as data', 'intake.md': 'Intake\'s decision', 'spec.md': 'The spec', 'impl.md': 'Implementer\'s notes',
   'decision.md': 'Approver\'s decision', 'rejection.md': 'Why it was rejected', 'checks.md': 'Gate result', 'checks.log': 'Gate output',
   'merge-checks.md': 'Gate result before merging', 'merge-checks.log': 'Gate output before merging',
-  'stopped.md': 'Why the runner stopped', 'warnings.md': 'Runner warnings'
+  'stopped.md': 'Why the runner stopped', 'warnings.md': 'Warnings from the runner and the scripts'
 };
 var FILE_ORDER = ['issue.md', 'intake.md', 'spec.md', 'impl.md', 'decision.md', 'rejection.md'];
 
@@ -2452,7 +2562,7 @@ function costHTML(j) {
   }
   var rep = num(c.reported_usd) || 0, est = num(c.estimated_usd) || 0;
   var how = rep && est ? fmtCost(rep) + ' reported by the agent tool, ≈' + fmtCost(est) + ' estimated from your prices'
-    : rep ? 'Reported by the agent tool' : est ? '≈ Estimated: the tool reports tokens, priced with Settings → Prices (by the hour when a price has peak hours)' : '';
+    : rep ? 'Reported by the agent tool' : est ? '≈ Estimated: the tool reports tokens, priced with Settings → Prices as they were when each run finished (by the hour when a price has peak hours)' : '';
   if (how) h += '<div class="small costhow">' + esc(how) + '.</div>';
   h += '<div class="small mute">Tokens as the agent tool reports them' + (arr(c.live).length ? ', updated every few seconds' : '') + '. API-equivalent price, not your bill.</div>';
   return h;
@@ -3138,6 +3248,7 @@ var DEFAULT_RUNNER = {
   role_harness: {},
   agent_timeout_minutes: 60,
   poll_seconds: 60,
+  off_peak: { wait: false, max_hours: 4 },
   harnesses: {
     claude: { cmd: 'claude -p {MODEL_FLAG} --permission-mode dontAsk --allowedTools "{TOOLS}" --output-format json', prompt: 'stdin', output: 'claude-json', model_flag: '--model {MODEL}', models: { fable: 'fable', opus: 'opus', sonnet: 'sonnet', haiku: 'haiku' }, verified: true },
     codex: { cmd: 'codex exec {MODEL_FLAG} --sandbox workspace-write --skip-git-repo-check "Follow the instructions given on stdin exactly."', prompt: 'stdin', output: 'text', model_flag: '--model {MODEL}', models: {}, verified: false },
@@ -3178,6 +3289,10 @@ function runnerSection() {
     textRow('runner.agent_timeout_minutes', 'Agent timeout', 'Minutes, 1 to 480. A longer-running agent is stopped.', { input: 'number', type: 'int', min: 1, max: 480, step: 1, short: true }) +
     textRow('runner.poll_seconds', 'Check GitHub every', 'Seconds, 15 to 3600. How often a running runner looks for answers to intake questions, merges and new issues. Your own actions here are seen within seconds.', { input: 'number', type: 'int', min: 15, max: 3600, step: 1, short: true }) +
     srow('', 'Per agent', '', perRole, true));
+  h += group('h-offpeak', 'Cheaper hours', '<div class="srow single">' +
+    switchCtl('runner.off_peak.wait', 'Wait for cheaper hours before an agent starts') +
+    '<p class="help">Some models cost more at set hours: a price with hours under General → Prices, like DeepSeek\'s. When on, a run that would start in dearer hours waits until the price drops. Jobs take longer, a waiting job keeps its place, and each one has a <b>Run now</b> button.</p></div>' +
+    textRow('runner.off_peak.max_hours', 'Wait at most', 'Hours, 1 to 24. After that the run starts whatever the price.', { input: 'number', type: 'int', min: 1, max: 24, step: 1, short: true }));
   h += names.map(function (n) { return harnessCard(n, obj(hs[n]), inUse.indexOf(n) >= 0); }).join('');
   h += '<div><button type="button" class="btn btn-sm" id="btn-add-harness" data-action="add-harness">+ Add agent tool</button></div>';
   return h;
@@ -3250,8 +3365,8 @@ function generalSection() {
   h += group('h-lim', 'Limits',
     selectRow('concurrency', 'Jobs at once', 'Up to 3. Each job has its own database, server and browser.', [1, 2, 3].map(function (x) { return { v: x, t: String(x) }; }), 'int') +
     textRow('max_rounds', 'Rounds per job', 'Implement → gate → review passes before it asks you. 1 to 5.', { input: 'number', type: 'int', min: 1, max: 5, step: 1, short: true }) +
-    moneyRow('cost_caps_usd.job', 'Cost cap per job', 'A job that reaches it stops and goes to you. Empty = no cap.') +
-    moneyRow('cost_caps_usd.run', 'Spend cap per 24 hours', 'No new job starts once jobs started in the last 24 hours reach it. Empty = no cap.'));
+    moneyRow('cost_caps_usd.job', 'Cost cap per job', 'A job that reaches it stops and goes to you, in the middle of a step when the tool reports usage as it works. Needs a price for every model in use. Empty = no cap.') +
+    moneyRow('cost_caps_usd.run', 'Spend cap per 24 hours', 'No new job starts once the agent runs of the last 24 hours reach it. Empty = no cap.'));
   h += pricesGroup();
   h += '<section class="sgroup wide" aria-labelledby="h-alerts" id="sec-alerts">' + alertsGroupHTML() + '</section>';
   return h;
@@ -3381,6 +3496,7 @@ function pricesGroup() {
   }).join('') + '</div>' : '';
   var linked = names.filter(function (n) { return obj(prices[n]).source; }).length;
   var acts = '<div class="row" style="gap:8px">' + (linked ? '<button type="button" class="btn btn-sm" id="btn-refresh-prices" data-action="prices-refresh" title="Read the newest prices from the lists they came from">Refresh prices</button>' : '') +
+    (names.length ? '<button type="button" class="btn btn-sm" id="btn-reprice" data-action="prices-reprice" title="Work out the estimated cost of finished runs again, with the saved prices">Reprice past jobs</button>' : '') +
     '<button type="button" class="btn btn-sm btn-primary" id="btn-add-price" data-action="add-price">+ Add price</button></div>';
   return group('h-prices', 'Prices <span class="count">' + names.length + '</span>',
     '<div class="srow single"><p class="help">USD per <b>million</b> tokens. <b>Find</b> searches two public price lists (OpenRouter and LiteLLM: thousands of models from every major provider) and fills a row in, with the hours when a model costs more (from OpenRouter, or the provider\'s own price page for DeepSeek). If your provider charges differently by the hour, add the hours under the row. Pick the entry whose prices match your provider\'s price page: the same model costs different amounts at different providers. Jobs are priced turn by turn, at the price of that hour. Claude Code reports its own cost, so its models need no price. Use the model name the job page shows.</p>' + hint + '</div>' +
@@ -3388,7 +3504,7 @@ function pricesGroup() {
       '<div class="prow head" aria-hidden="true"><span>Model</span><span>Input</span><span>Cached input</span><span>Output</span><span></span></div>' +
       '<div id="price-rows" role="list" aria-label="Prices per model">' + names.map(function (n) { return priceRowHTML(n, prices[n]); }).join('') + '</div>' +
       '<p class="pempty">No prices yet. Without one, a job shows its tokens but not what they cost.</p>' +
-    '</div>', acts, 'A row is saved once it has a model, an input and an output price. Editing a number makes it your own price, which Refresh leaves alone.');
+    '</div>', acts, 'A row is saved once it has a model, an input and an output price. Editing a number makes it your own price, which Refresh leaves alone. A finished run keeps the cost it had with the prices of that day; <b>Reprice past jobs</b> applies the saved prices to them.');
 }
 
 /* --- Find: search the public price lists (serve.py downloads them when asked and keeps them a day) --- */
@@ -3473,6 +3589,19 @@ function refreshPrices(btn) {
     afterEdit();
     toast((changed ? changed + ' price' + (changed > 1 ? 's' : '') + ' changed: press Save settings to keep them.' : 'Prices are up to date.') +
       (missing.length ? ' Not in the lists any more: ' + missing.join(', ') + '.' : ''));
+  });
+}
+/* A finished run keeps the estimate made when it ended (est_usd in its record), so a price change
+   doesn't rewrite what past work cost. This applies the saved prices to every job's runs. */
+function repricePast(btn) {
+  if (isDirty()) { toast('Save settings first: past jobs are repriced with the saved prices.'); return; }
+  if (!window.confirm('Work out the estimated cost of every past job again with the saved prices? Costs the agent tool reported itself stay as they are.')) return;
+  if (btn) { btn.disabled = true; btn.textContent = 'Repricing…'; }
+  api('POST', '/api/prices/reprice', {}).then(function (r) {
+    if (btn) { btn.disabled = false; btn.textContent = 'Reprice past jobs'; }
+    var msg = r.data && (r.data.message || r.data.error);
+    toast(r.ok ? (msg ? msg.charAt(0).toUpperCase() + msg.slice(1) + '.' : 'Repriced.') : (msg || 'Could not reprice.'));
+    if (r.ok) refreshState();
   });
 }
 /* --- alerts: browser notifications (this browser) and a webhook (this machine), saved on their own,
@@ -3569,9 +3698,9 @@ function checkAlerts() {
   if (!fresh.length) return;
   var wanted = app.alertCfg ? alertEvents() : ['waiting', 'question', 'stopped', 'merged'];
   fresh.forEach(function (e) {
-    if (e.event === 'webhook-failed') { toast(e.text); return; }
+    if (e.event === 'webhook-failed') { toast(e.text, 9000); return; }
     if (wanted.indexOf(e.event) < 0) return;
-    toast(e.text);
+    toast(e.text, 9000);  /* gone after a moment; what needs you stays in the header's "Needs you" */
     if (!browserAlertsOn()) return;
     try {
       var n = new Notification('auto-factory · ' + (projectName() || 'factory'), { body: e.text, tag: 'af-' + e.id });
@@ -3754,6 +3883,8 @@ function onAction(action, el, ev) {
   switch (action) {
     case 'toggle-pause': togglePause(); break;
     case 'runner-toggle': runnerToggle(); break;
+    case 'runner-note-hide': runnerNoteHide(true); renderBoard(); break;
+    case 'needs-toggle': needsToggle(); break;
     case 'runner-log': showRunnerLog(); break;
     case 'job-ctl': jobControl(el.getAttribute('data-ctl')); break;
     case 'toggle-theme': toggleTheme(); break;
@@ -3779,6 +3910,7 @@ function onAction(action, el, ev) {
     case 'price-use': usePrice(i); break;
     case 'price-reload': runPriceSearch(true); break;
     case 'prices-refresh': refreshPrices(el); break;
+    case 'prices-reprice': repricePast(el); break;
     case 'steps-open':
       var want = el.getAttribute('data-open') === '1';
       document.querySelectorAll('#jd-steps details.tl-fold[data-keep]').forEach(function (d) {
@@ -3898,6 +4030,7 @@ function runnerToggle() {
   } else action = 'stop';
   app.runnerBusy = true;
   updateHeader();
+  if (app.route.name === 'board') renderBoard();
   api('POST', '/api/runner', { action: action }).then(function (r) {
     app.runnerBusy = false;
     if (r.ok && r.data && app.state) {
@@ -4489,6 +4622,7 @@ function onRoute() {
   }
   var prev = app.route, rt = parseRoute();
   app.route = rt;
+  app.needsOpen = false;
   if (rt.name === 'settings') app.lastSection = rt.section;
   if (app.authFailed || (!app.token && !app.fixture)) { renderAll(); return; }
   var changed = prev.name !== rt.name || prev.id !== rt.id || prev.section !== rt.section;
@@ -4522,6 +4656,7 @@ function refreshState() {
 function afterState() {
   if (app.authFailed || !$('hdr')) return;
   updateHeader();
+  setTitle();
   var rt = app.route;
   if (rt.name === 'board') { renderView(); return; }
   if (rt.name === 'dashboard') { renderStats(); return; }
@@ -4552,8 +4687,7 @@ function tick() {
     if (browserAlertsOn() && app.hiddenTicks % 3 === 0) refreshState();
     return;
   }
-  if (app.route.name === 'settings' && isDirty()) return;
-  refreshState();
+  refreshState();  /* also with unsaved settings: the draft is left alone, and what needs you still shows */
   if (app.route.name === 'job') loadJob(app.route.id, true);
 }
 
@@ -4612,6 +4746,14 @@ document.addEventListener('keydown', function (ev) {
   }
 });
 window.addEventListener('resize', function () { if (app.route.name === 'board') boardTop(); });
+/* The "Needs you" list closes on a click outside it and on Esc (focus goes back to its button). */
+document.addEventListener('click', function (ev) {
+  /* the button is redrawn when it's pressed, so the pressed one is no longer inside #h-needs: match it by class too */
+  if (app.needsOpen && !(ev.target && ev.target.closest && ev.target.closest('#h-needs, .needs-b, .needs-p'))) needsToggle(false);
+});
+document.addEventListener('keydown', function (ev) {
+  if (ev.key === 'Escape' && app.needsOpen) { needsToggle(false); var b = $('h-needs-b'); if (b) b.focus(); }
+});
 document.addEventListener('keydown', function (ev) {
   if (ev.key === 'Escape' && $('modal').classList.contains('fallback')) closeModal();
 });

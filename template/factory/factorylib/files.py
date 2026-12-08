@@ -2,15 +2,31 @@
 
 import os
 import re
+import time
 from pathlib import Path
 
 
-def atomic_write(path, text):
+def atomic_write(path, text, durable=False):
+    """Write `text` so a reader sees the old file or the new one, never half of it.
+    `durable` also waits until the bytes are on the disk, so a power cut or a crash right
+    after can't leave an empty file: for the files nothing can rebuild (job.json, settings)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8", newline="\n")
-    os.replace(tmp, path)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+        if durable:
+            f.flush()
+            os.fsync(f.fileno())
+    for attempt in range(20):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:  # Windows: another process has the file open for a moment
+            if attempt == 19:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.05)
 
 
 def read(path):

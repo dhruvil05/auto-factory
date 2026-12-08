@@ -68,6 +68,7 @@ DEFAULTS = {
         "role_harness": {},
         "agent_timeout_minutes": 60,
         "poll_seconds": 60,
+        "off_peak": {"wait": False, "max_hours": 4},
         "harnesses": {
             "claude": {
                 "cmd": 'claude -p {MODEL_FLAG} --permission-mode dontAsk --allowedTools "{TOOLS}" --output-format json',
@@ -332,6 +333,8 @@ def _validate_runner(e, runner):
             e.append(f"{where}.models must map {', '.join(MODELS)} to model names")
         if h.get("usage", "auto") not in ("auto", "codex", "none"):
             e.append(f"{where}.usage must be auto, codex or none")
+        if h.get("shell", "auto") not in ("auto", "powershell", "bash"):
+            e.append(f"{where}.shell must be auto, powershell or bash")
         pattern = h.get("cost_pattern")
         if pattern not in (None, ""):
             try:
@@ -359,6 +362,11 @@ def _validate_runner(e, runner):
             e.append(f"runner.harnesses.{name}.cmd is empty but the runner uses it")
     _int(e, "runner.agent_timeout_minutes", runner.get("agent_timeout_minutes"), 1, 480)
     _int(e, "runner.poll_seconds", runner.get("poll_seconds"), 15, 3600)
+    op = runner.get("off_peak")
+    if not isinstance(op, dict) or not isinstance(op.get("wait"), bool):
+        e.append("runner.off_peak.wait must be true or false")
+    else:
+        _int(e, "runner.off_peak.max_hours", op.get("max_hours"), 1, 24)
 
 
 def save(cfg, path=None, history=None):
@@ -373,5 +381,5 @@ def save(cfg, path=None, history=None):
         history.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
         (history / f"{stamp}.json").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
-    atomic_write(path, json.dumps(cfg, indent=2) + "\n")
+    atomic_write(path, json.dumps(cfg, indent=2) + "\n", durable=True)
     return cfg

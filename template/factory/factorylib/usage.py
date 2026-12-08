@@ -204,14 +204,22 @@ def total(usage):
     return (usage.get("input") or 0) + (usage.get("output") or 0) if usage else 0
 
 
+# What may follow a priced name and still be the same model: a date or version stamp
+# ("-20261101", "@2026-11-01", "-latest", "-v2"), never another word ("-mini", "-pro").
+_STAMP = re.compile(r"([-_@:.](\d{4}-\d{2}-\d{2}|\d{4,8}|latest|preview|v\d+(\.\d+)*))+", re.I)
+
+
 def price_for(prices, model):
+    """The price for `model`: its own row, else the longest row name it starts with when only
+    a date or version stamp follows. "gpt-5" prices "gpt-5-2026-08-07" but not "gpt-5-mini",
+    which is a different model at a different price: that one shows as having no price."""
     if not model or not isinstance(prices, dict):
         return None
     if model in prices:
         return prices[model]
-    for key, p in prices.items():  # "claude-opus-5-5" also prices "claude-opus-5-5-20261101"
-        if model.startswith(key):
-            return p
+    for key in sorted(prices, key=len, reverse=True):
+        if key and model.startswith(key) and _STAMP.fullmatch(model[len(key):]):
+            return prices[key]
     return None
 
 

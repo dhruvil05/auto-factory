@@ -14,6 +14,8 @@ Usage: python factory/bin/job.py <command> …
   feedback <job> [--file <path>]   needs-human → implement, with your feedback (stdin or file)
   reject <job> [--file <path>]     needs-info or needs-human → rejected, with your reason (stdin or file)
   agents <job> <json>      record the routed reviewers (route.py calls this)
+  hold-merge <job> <why>   turn auto-merge off for one job: a person merges it (the runner calls this)
+  reprice [<job>…]         work past runs' estimated cost out again with today's prices
   sync <job>               refresh gate, reviews and cost from the job's files
   reviewed <job> <r>       `round-<M> <sha>` a reviewer last reviewed (for re-reviews), or `none`
   summary [<job>…]         table of jobs
@@ -22,6 +24,7 @@ Usage: python factory/bin/job.py <command> …
   pause <job> [--now]      hold one job: after its current step, or --now (its agent is stopped)
   unpause <job>            resume a paused job; also clears a stop (same as retry)
   retry <job>              let the runner try a stopped job again
+  run-now <job>            don't wait for cheaper hours with this job (runner.off_peak)
   wait [--timeout <s>]     block until there is work to start (prints it), else exit 3 (default 540 s)
   archive <job>            zip a finished job into factory/archive/
 
@@ -29,6 +32,7 @@ Usage: python factory/bin/job.py <command> …
 """
 
 import contextlib
+import hashlib
 import json
 import re
 import shutil
@@ -40,7 +44,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from factorylib import alerts, attachments, config, environment, gating, jobs, paths, runner  # noqa: E402
+from factorylib import alerts, attachments, config, environment, gating, jobs, lock, paths, routing, runner  # noqa: E402
+from factorylib import cost as cost_mod  # noqa: E402
 from factorylib.cost import job_cost  # noqa: E402
 from factorylib.files import (atomic_write, body_after_first_line, body_after_header,  # noqa: E402
                               first_line, header, quote, section, summary_bullets)
@@ -98,6 +103,22 @@ def fetch_issue(number):
 
 def comment(kind, number, body):
     gh(REPO, kind, "comment", number, "--body-file", "-", stdin=f"{MARKER}\n{body}")
+
+
+def comment_once(job, kind, number, body):
+    """The comment that goes with the move being made, posted at most once. A move can fail
+    after its comment went out (a label that doesn't stick, GitHub going away) and is then made
+    again: the same comment must not appear twice. That it was posted is saved at once, on the
+    job as it is on disk, because the move itself isn't saved until all of it worked."""
+    mark = hashlib.sha256(f"{kind} {number} {body}".encode("utf-8")).hexdigest()[:16]
+    key = f"{len(job.get('history') or [])}:{mark}"
+    if key in (job.get("posted") or []):
+        return
+    comment(kind, number, body)
+    job["posted"] = [key]  # earlier moves are over: only this one can be repeated
+    saved = jobs.load(job["id"])
+    saved["posted"] = [key]
+    jobs.save(saved)
 
 
 def label(kind, number, add=None, remove=None):
@@ -194,7 +215,9 @@ def reviewers(job):
 
 def sync(job):
     d = paths.job_dir(job["id"])
-    if (d / "intake.md").exists():
+    # Risk and areas are read while intake decides, then kept: they set the reviewers, the diff
+    # budget and auto-merge, so a later edit of intake.md must not change them.
+    if job["stage"] == "intake" and (d / "intake.md").exists():
         h = header(d / "intake.md")
         job["intake"] = {
             "decision": h.get("DECISION"),
@@ -217,18 +240,53 @@ def sync(job):
 
 
 def over_job_cap(job):
-    cap = CFG["cost_caps_usd"]["job"]
-    return cap is not None and (job.get("cost") or {}).get("usd", 0) >= cap
+    cap, cost = CFG["cost_caps_usd"]["job"], job.get("cost") or {}
+    return cap is not None and cost.get("exact_usd", cost.get("usd", 0)) >= cap
+
+
+def cap_unknown(job):
+    """Why a job's cost can't be held against its cap, or None. A cap that can't see the cost
+    (a model with no price counts as $0) would never stop anything. A run that left no token
+    counts at all (a tool that crashed at once) doesn't count: there is nothing to price."""
+    models = (job.get("cost") or {}).get("unpriced") or []
+    if CFG["cost_caps_usd"]["job"] is None or not models:
+        return None
+    return "no price for " + ", ".join(models)
 
 
 def recent_spend():
+    """(usd spent in the last 24 hours, whether part of it is unknown). Agent runs count by when
+    they started; the /factory skill's agents leave no run records, so they count by their job."""
     since = datetime.now(timezone.utc) - timedelta(hours=24)
-    total = 0.0
+    total, unknown = 0.0, False
     for j in jobs.all_jobs():
-        started = datetime.fromisoformat(j["started"].replace("Z", "+00:00"))
-        if started >= since:
-            total += (j.get("cost") or {}).get("usd", 0)
-    return total
+        all_runs, recent, no_price = cost_mod.runs_spend(j["id"], CFG["prices_usd_per_mtok"], since)
+        total += recent
+        unknown = unknown or no_price
+        if datetime.fromisoformat(j["started"].replace("Z", "+00:00")) >= since:
+            cost = j.get("cost") or {}
+            other = cost.get("exact_usd", cost.get("usd", 0)) - all_runs
+            total += other if other > 0.005 else 0.0
+    return total, unknown
+
+
+def merge_allowed(job):
+    """(may the factory merge this job itself, why not). The rule recorded when the job was
+    routed, held against today's settings too: auto-merge turned off since then stays off."""
+    if not job.get("auto_merge"):
+        return False, job.get("auto_merge_reason") or "auto-merge off"
+    try:
+        _, auto, reason, _ = routing.plan(CFG, job.get("intake") or {})
+    except ValueError as e:
+        return False, f"settings changed since this job was routed: {e}"
+    return auto, reason
+
+
+def gated_commit(job):
+    """The commit this round's gate passed, or None."""
+    checks = round_dir(job) / "checks.md"
+    h = header(checks) if checks.exists() else {}
+    return h.get("COMMIT") if h.get("GATE") == "PASS" else None
 
 
 # ---- Transitions ------------------------------------------------------------
@@ -279,6 +337,9 @@ def advance(job, stage):
     if stage in jobs.RUNNING and stage != old and over_job_cap(job):
         raise Refused(f"cost cap ${CFG['cost_caps_usd']['job']} reached (${job['cost']['usd']:.2f} spent): "
                       f"run `python factory/bin/job.py advance {job['id']} needs-human`")
+    if stage in jobs.RUNNING and stage != old and cap_unknown(job):
+        raise Refused(f"cost cap ${CFG['cost_caps_usd']['job']} can't be checked: {cap_unknown(job)}. "
+                      "Set the price in Settings → Prices (or remove the cap), then retry the job")
     decision = header(d / "intake.md").get("DECISION") if (d / "intake.md").exists() else None
 
     if capped:
@@ -292,7 +353,8 @@ def advance(job, stage):
 
     elif stage == "rejected" and old in jobs.WAITING:
         require((d / "rejection.md").exists(), "use `job.py reject` to reject a waiting job")
-        comment("issue", job["issue"], f"### Factory: rejected\n\n{body_after_first_line(d / 'rejection.md')}")
+        comment_once(job, "issue", job["issue"],
+                     f"### Factory: rejected\n\n{body_after_first_line(d / 'rejection.md')}")
         waiting = LABELS["needs_info"] if old == "needs-info" else LABELS["needs_human"]
         label("issue", job["issue"], remove=f"{LABELS['queue']},{waiting}")
         if job.get("pr"):
@@ -311,15 +373,21 @@ def advance(job, stage):
         if stage == "spec":
             git(REPO, "fetch", "origin", BASE)
             paths.WORKTREES.mkdir(parents=True, exist_ok=True)
-            git(REPO, "worktree", "add", "-b", job["branch"], job["worktree"], f"origin/{BASE}")
+            if not (Path(job["worktree"]) / ".git").exists():  # there already when this move is made again
+                git(REPO, "worktree", "prune", check=False)
+                # -B: no work is on the branch yet, so one left by a failed try starts over
+                git(REPO, "worktree", "add", "-B", job["branch"], job["worktree"], f"origin/{BASE}")
             try:
                 job["db"] = jobs.db_name(CFG, job) if (CFG["env"]["db_create"] or CFG["env"]["migrate"]) else None
                 job["port"] = jobs.port_for(CFG, job)
                 environment.setup(CFG, job, Path(job["worktree"]))
-            except Refused:
+                comment_once(job, "issue", job["issue"], f"{title}\n\n{body_after_header(d / 'intake.md')}")
+            except Refused:  # all or nothing: what a failed try made (a database) must not block the next one
+                environment.teardown(CFG, job, Path(job["worktree"]))
                 remove_worktree(job)
                 raise
-        comment("issue", job["issue"], f"{title}\n\n{body_after_header(d / 'intake.md')}")
+        else:
+            comment_once(job, "issue", job["issue"], f"{title}\n\n{body_after_header(d / 'intake.md')}")
         if stage == "needs-info":
             label("issue", job["issue"], add=LABELS["needs_info"])
         elif stage == "rejected":
@@ -404,7 +472,7 @@ def advance(job, stage):
         line = first_line(d / "decision.md")
         if stage == "merging":
             require(line == "APPROVE", f"decision.md starts with {line!r}, not APPROVE")
-            require(job.get("auto_merge"), "auto-merge is off for this job: `job.py merge` holds it for a human")
+            require(merge_allowed(job)[0], "auto-merge is off for this job: `job.py merge` holds it for a human")
         else:
             require(line == "ESCALATE" or (line == "APPROVE" and job.get("held")),
                     f"decision.md starts with {line!r}; use `job.py merge` after an APPROVE")
@@ -433,9 +501,9 @@ def advance(job, stage):
                    "review whose message begins with `/factory` (its line comments go along). "
                    f"`/factory reject <why>` rejects it. Only @{operator()}'s comments count (the account "
                    "the factory runs as).")
-            comment("pr", job["pr"], f"{title}\n\n{body.rstrip()}{how}")
+            comment_once(job, "pr", job["pr"], f"{title}\n\n{body.rstrip()}{how}")
         else:
-            comment("issue", job["issue"], f"{title}\n\n{body}")
+            comment_once(job, "issue", job["issue"], f"{title}\n\n{body}")
         label("issue", job["issue"], add=LABELS["needs_human"])
 
     if stage in jobs.TERMINAL:
@@ -473,7 +541,10 @@ def slugify(title):
 
 
 def cmd_create(number):
-    existing = [j for j in jobs.all_jobs() if j["issue"] == int(number)]
+    broken = []
+    existing = [j for j in jobs.all_jobs(broken=broken) if j["issue"] == int(number)]
+    require(not broken, f"{broken[0]['id'] if broken else ''}: job.json is damaged, and it may be this issue's job. "
+                        "Fix or delete that folder first")
     require(not existing, f"issue #{number} already has job {existing[0]['id']} ({existing[0]['stage']})"
             if existing else "")
     require(not paths.PAUSE.exists(), "the factory is paused")
@@ -495,7 +566,11 @@ def cmd_create(number):
         "port": None, "db": None, "cost": {"usd": 0.0, "by_agent": {}, "partial": False},
         "started": jobs.now(), "ended": None, "history": [],
     }
-    write_issue_md(job)
+    try:
+        write_issue_md(job)
+    except BaseException:  # GitHub went away: leave no half-made job folder behind
+        shutil.rmtree(paths.job_dir(job_id), ignore_errors=True)
+        raise
     jobs.save(job)
     print(job_id)
 
@@ -563,7 +638,8 @@ def take_pr_feedback(job_id):
 
 def queue_rows():
     """One row per labeled issue and per unfinished job, in the order to start them."""
-    all_ = {j["issue"]: j for j in jobs.all_jobs()}
+    broken = []
+    all_ = {j["issue"]: j for j in jobs.all_jobs(broken=broken)}
     for j in list(all_.values()):
         if j["stage"] not in jobs.TERMINAL and j.get("pr") and pr_state(j) == "MERGED":
             locked = jobs.load(j["id"])
@@ -601,17 +677,26 @@ def queue_rows():
     for n, j in sorted(all_.items()):
         if n not in open_numbers and j["stage"] in jobs.RUNNING:
             other_rows.append(("skip", n, j["id"], j["stage"], f"issue closed or no longer labeled {LABELS['queue']}"))
+    if broken:  # a job that can't be read may belong to any issue: don't start one twice
+        ids = ", ".join(b["id"] for b in broken)
+        other_rows += [("hold",) + r[1:4] + (f"a job file is damaged ({ids}): fix or delete that folder first",)
+                       for r in new_rows]
+        new_rows = []
     rows = []
     if paths.PAUSE.exists():
         rows = [("hold",) + r[1:4] + ("factory is paused",) for r in running_rows + replied_rows + new_rows]
     else:
         cap = CFG["cost_caps_usd"]["run"]
-        over = cap is not None and recent_spend() >= cap
+        spent, unknown = recent_spend() if cap is not None else (0.0, False)
+        over = cap is not None and spent >= cap
         slots = CFG["concurrency"] - running_count()
         rows = list(running_rows)
         for row in replied_rows + new_rows:
             if over:
                 rows.append(("hold",) + row[1:4] + (f"spend cap ${cap} for 24 hours reached",))
+            elif cap is not None and unknown:
+                rows.append(("hold",) + row[1:4] + (f"spend cap ${cap} can't be checked: a recent run has no "
+                                                    "price (Settings → Prices)",))
             elif slots > 0:
                 rows.append(row)
                 slots -= 1
@@ -634,6 +719,7 @@ def cmd_wait(timeout, poll):
         sig = runner.signature()
         if sig != seen or time.monotonic() - asked >= poll:
             rows = [r for r in queue_rows() if r[0] in ("new", "resume")]
+            lock.release_all()  # this command sleeps between looks: nobody should wait on it
             if rows:
                 for row in rows:
                     print("\t".join(str(c) for c in row))
@@ -662,27 +748,42 @@ def cmd_unpause_job(job):
     print(f"{job['id']}: resumed; a running runner picks it up within seconds")
 
 
+def cmd_run_now(job):
+    """For a job that can't wait: its runs start at once, whatever the hour costs."""
+    require(job["stage"] not in jobs.TERMINAL, f"{job['id']} is {job['stage']}")
+    job["run_now"] = jobs.now()
+    jobs.save(job)
+    print(f"{job['id']}: runs now; it no longer waits for cheaper hours")
+
+
 def cmd_merge(job):
     sync(job)
     d = paths.job_dir(job["id"])
+
+    def fail(why):
+        escalate(job, why)
+        jobs.save(advance(sync(job), "needs-human"))
+        print(f"{job['id']}: needs-human: {why.splitlines()[0]}")
+
     if job["stage"] == "approve":
         require(first_line(d / "decision.md") == "APPROVE", "decision.md doesn't say APPROVE")
-        if not job.get("auto_merge"):
-            job["held"] = True
+        allowed, reason = merge_allowed(job)
+        if not allowed:
+            job["auto_merge"], job["auto_merge_reason"], job["held"] = False, reason, True
             jobs.save(advance(job, "needs-human"))
-            print(f"{job['id']}: needs-human (approved; held for your merge: {job.get('auto_merge_reason') or 'auto-merge off'})")
+            print(f"{job['id']}: needs-human (approved; held for your merge: {reason})")
             return
+        # Only what the gate and the reviewers saw may merge.
+        gated, head = gated_commit(job), wt_git(job, "rev-parse", "HEAD").stdout.strip()
+        if head != gated:
+            return fail(f"The branch changed after the gate passed: the gate checked {(gated or 'nothing')[:7]}, "
+                        f"the branch is at {head[:7]}. Give feedback to run another round, or merge it yourself.")
         jobs.save(advance(job, "merging"))
     require(job["stage"] == "merging", f"{job['id']} is in {job['stage']}, not approve or merging")
     if job.get("pr") and pr_state(job) == "MERGED":
         jobs.save(advance(sync(job), "merged"))
         print(f"{job['id']}: merged PR #{job['pr']}")
         return
-
-    def fail(why):
-        escalate(job, why)
-        jobs.save(advance(sync(job), "needs-human"))
-        print(f"{job['id']}: needs-human: {why.splitlines()[0]}")
 
     wt_git(job, "fetch", "origin", BASE)
     merged = wt_git(job, "merge", "--no-edit", f"origin/{BASE}", check=False)
@@ -695,11 +796,17 @@ def cmd_merge(job):
     if gate.returncode != 0:
         return fail(f"The gate failed after syncing with {BASE}. See round-{job['round']}/merge-checks.md.\n\n"
                     f"{(gate.stdout + gate.stderr).strip()}")
+    sha = wt_git(job, "rev-parse", "HEAD").stdout.strip()
+    checked = header(round_dir(job) / "merge-checks.md")
+    if checked.get("GATE") != "PASS" or checked.get("COMMIT") != sha:
+        return fail("The gate's result after syncing isn't for the commit about to merge "
+                    f"({sha[:7]}). See round-{job['round']}/merge-checks.md.")
     try:
         wt_git(job, "push", "origin", job["branch"])
         if gh_json(REPO, "pr", "view", job["pr"], "--json", "isDraft").get("isDraft"):
             gh(REPO, "pr", "ready", job["pr"])
-        gh(REPO, "pr", "merge", job["pr"], f"--{CFG['merge_method']}")
+        # GitHub merges only if the PR's head is still the commit the gate just passed.
+        gh(REPO, "pr", "merge", job["pr"], f"--{CFG['merge_method']}", "--match-head-commit", sha)
     except Refused as e:
         return fail(f"The merge failed:\n\n```\n{e}\n```")
     git(REPO, "push", "origin", "--delete", job["branch"], check=False)
@@ -748,8 +855,31 @@ def cmd_agents(job, spec):
     job["agents"] = {"reviewers": data["reviewers"]}
     job["auto_merge"] = bool(data["auto_merge"])
     job["auto_merge_reason"] = data.get("reason")
+    if job.get("merge_hold"):  # held earlier (a forged file, an edited job.json): routing doesn't lift it
+        job["auto_merge"], job["auto_merge_reason"] = False, job["merge_hold"]
     job["always_human"] = bool(data.get("always_human"))
     jobs.save(job)
+
+
+def cmd_hold_merge(job, why):
+    job["merge_hold"] = why.strip() or "held by the runner"
+    job["auto_merge"], job["auto_merge_reason"] = False, job["merge_hold"]
+    jobs.save(job)
+    print(f"{job['id']}: auto-merge off ({job['auto_merge_reason']})")
+
+
+def cmd_reprice(args):
+    """Apply today's prices to the estimated cost of past runs (tool-reported costs stay)."""
+    selected = [jobs.resolve(a) for a in args] if args else [jobs.load(j["id"]) for j in jobs.all_jobs()]
+    runs = 0
+    for job in selected:
+        before = (job.get("cost") or {}).get("exact_usd", (job.get("cost") or {}).get("usd", 0))
+        changed = cost_mod.reprice(job["id"], CFG["prices_usd_per_mtok"])
+        jobs.save(sync(job))
+        if changed:
+            runs += changed
+            print(f"{job['id']}: {changed} run{'s' if changed != 1 else ''}, ${before:.3f} → ${job['cost']['exact_usd']:.3f}")
+    print(f"repriced {runs} run{'s' if runs != 1 else ''} in {len(selected)} job{'s' if len(selected) != 1 else ''}")
 
 
 def elapsed(job):
@@ -852,6 +982,10 @@ def main(argv):
             cmd_reviewed(jobs.resolve(args[0], locked=False), args[1])
         elif cmd == "agents" and len(args) == 2:
             cmd_agents(sync(jobs.resolve(args[0])), args[1])
+        elif cmd == "hold-merge" and len(args) == 2:
+            cmd_hold_merge(jobs.resolve(args[0]), args[1])
+        elif cmd == "reprice":
+            cmd_reprice(args)
         elif cmd == "sync" and len(args) == 1:
             job = sync(jobs.resolve(args[0]))
             jobs.save(job)
@@ -871,6 +1005,8 @@ def main(argv):
             cmd_pause_job(jobs.resolve(args[0]), args[1:] == ["--now"])
         elif cmd in ("unpause", "retry") and len(args) == 1:
             cmd_unpause_job(jobs.resolve(args[0]))
+        elif cmd == "run-now" and len(args) == 1:
+            cmd_run_now(jobs.resolve(args[0]))
         elif cmd == "wait" and (not args or (len(args) == 2 and args[0] == "--timeout" and args[1].isdigit())):
             cmd_wait(int(args[1]) if args else 540, CFG["runner"].get("poll_seconds", 60))
         elif cmd == "archive" and len(args) == 1:

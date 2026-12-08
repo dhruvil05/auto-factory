@@ -78,7 +78,9 @@ Report one short line per transition, e.g.
 **Cost caps.** If any `advance` refuses with `cost cap … reached`, run exactly
 the command its message prints (`job.py advance <id> needs-human`); that move
 is allowed from any running stage once over the cap. The job is then done for
-this run.
+this run. If it refuses with `cost cap … can't be checked`, a model has no
+price: leave the job where it is, tell the user to add the price in
+Settings → General → Prices, and go on with other jobs.
 
 ## Advancing a job
 
@@ -252,6 +254,9 @@ still changes only through the scripts.
 - Each job has its own worktree, database, `.env` and ports; you never create
   or drop databases, start dev servers or kill processes yourself.
 - Settings change only in the dashboard (`factory/config.json`); never edit it,
-  `job.json` or agent files from here.
+  `job.json` or agent files from here. `job.py` undoes any other edit of
+  `job.json` and then holds that job for a human merge.
+- Each agent writes only its own result file. Never write or fix another
+  step's file (a review, `checks.md`, `decision.md`) yourself.
 - One PR per issue, at most `max_rounds` rounds per job, at most
   `concurrency` (≤ 3) jobs at once.

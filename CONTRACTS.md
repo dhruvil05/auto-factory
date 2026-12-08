@@ -146,7 +146,7 @@ Last 80 lines of <step>: ```…```
   "intake": {"decision": "ACCEPT", "risk": "high", "surfaces": ["data"], "rescoped": false},
   "agents": {"reviewers": {"code": "sonnet", "data": "opus"}},
   "auto_merge": false, "auto_merge_reason": "data changes always go to a human",
-  "always_human": true, "held": true,
+  "always_human": true, "held": true, "merge_hold": null,
   "gate": "PASS", "reviews": {"code": "PASS", "data": "PASS"},
   "port": 5550, "db": "backoffice_app_job_45",
   "cost": {"usd": 1.38, "by_agent": {"intake": 0.21}, "partial": false, "tokens": {…}, "agents": {…}},
@@ -158,6 +158,46 @@ Last 80 lines of <step>: ```…```
 
 `held: true` = the approver said APPROVE but auto-merge is off for this job, so
 it waits for a human merge. `cost.partial` = some model had no price in config.
+`run_now` (a time, absent until `job.py run-now`) = this job's runs don't wait
+for cheaper hours.
+
+**job.py's own copy.** Every save also writes
+`<repo>/.git/auto-factory/jobs/<job-id>.json`, and every load reads that copy,
+not the one in the job folder. Agents don't work under `.git`, and sandboxed
+tools can't write there. When a command that holds the job's lock finds the
+job folder's `job.json` different from the copy, it puts the copy back, sets
+`merge_hold` (so `auto_merge` is false) and adds a line to `runs/warnings.md`.
+A job with no copy yet (made by an older version) is read as it is and gets
+one on its next save.
+
+**A damaged job.json.** Both copies are written through a temporary file and
+flushed to the disk before they replace the old ones. If the job folder's
+`job.json` can't be read (cut short, empty, not a job) and the copy can, the
+file is written again from the copy with a line in `runs/warnings.md`;
+nothing is held. If neither can be read, every command on that job fails with
+`<job>: job.json couldn't be read …`, and the job is left out everywhere
+else: `jobs.all_jobs` skips it, the queue, the runner and the dashboard go on
+with the other jobs, and `/api/state` names it in `broken_jobs`. While a job
+is in that state, `queue` holds new issues and `create` refuses, because the
+damaged job could belong to any issue.
+
+**Moves can be repeated.** A stage change is saved only when all of it
+worked, so one that failed halfway is made again from the same stage. To make
+that safe, the comment that goes with a move is posted once: `posted` in
+`job.json` holds `<history length>:<hash of the comment>` for the move being
+made, saved as soon as the comment is out. Labels and the PR's draft state
+are set to the same result when repeated. Starting the spec (worktree, `.env`,
+database, comment) is all or nothing: when any part fails, the database is
+dropped (`env.db_drop`) and the worktree removed, so the next try starts
+clean.
+
+`merge_hold` is the reason a job may no longer merge on its own: a `job.json`
+edited outside the scripts, or an agent that changed job files it doesn't own
+(`job.py hold-merge`). Routing doesn't lift it.
+
+`intake` is read from `intake.md` only while the stage is `intake`. After
+that it stays as routed: it sets the reviewers, the diff budget and
+auto-merge, so a later edit of `intake.md` changes nothing.
 `paused: {"at": "<iso>", "now": bool}` = a person paused this one job (`now`:
 its running agent is ended at once); null otherwise. A paused job holds no
 slot, the queue shows it as `hold … paused`, and no orchestrator moves it.
@@ -184,21 +224,46 @@ queue                    rows: action issue job stage note (action: resume|new|h
 create <issue>           new job; prints the id
 header <job>             the prompt header line
 advance <job> <stage>    move or refuse
-merge <job>              APPROVE → (held if auto-merge off) | sync base, gate --merge, gh pr merge
+merge <job>              APPROVE → (held if auto-merge off) | sync base, gate --merge, gh pr merge --match-head-commit
 feedback <job>           stdin → feedback-<k>.md; needs-human → implement
 reject <job>             stdin → rejection.md; needs-info|needs-human → rejected
 agents <job> <json>      used by route.py only
+hold-merge <job> <why>   set merge_hold: the job waits for a person to merge it (used by run.py)
+reprice [<job>…]         estimate finished runs again with today's prices (all jobs when none is named)
 sync <job>               refresh gate, reviews, cost from files
 summary [<job>…]         table
 preflight                run the gate on origin/<base> in a scratch worktree
 pause | unpause          create/remove factory/PAUSE
 pause <job> [--now]      set job.json paused (with --now the runner ends its running agent)
 unpause <job> | retry <job>   clear paused and runs/stopped.md: a runner picks the job up again
-wait [--timeout <s>]     block until queue has new/resume rows (prints them) or exit 3 (default 540 s)
+run-now <job>            set run_now: the runner no longer holds this job's runs for cheaper hours (runner.off_peak)
+wait [--timeout <s>]     block until queue has new/resume rows (prints them) or exit 3 (default 540 s); holds no job lock while it sleeps
 archive <job>            zip a terminal job into factory/archive/
 ```
 
 `<job>` is a job id or an issue number.
+
+**merge.** Three checks stand between APPROVE and the merge:
+
+1. Auto-merge must be on in `job.json` and still be allowed by today's
+   settings (`routing.plan` is run again). If not, the job is held for a
+   person.
+2. The worktree's HEAD must be the `COMMIT` of this round's passing
+   `checks.md`. A commit made after the gate sends the job to needs-human.
+3. After syncing with the base branch, `merge-checks.md` must say `GATE: PASS`
+   for the new HEAD, and `gh pr merge` gets `--match-head-commit <that sha>`,
+   so GitHub refuses if the PR's head is anything else.
+
+**Cost caps.** `cost_caps_usd.job`: a job at or over the cap may only move to
+needs-human. A job with tokens that have no price (`cost.unpriced`) is refused
+with `cost cap $N can't be checked: no price for <models>` until the price is
+set or the cap removed; it stays in its stage. `run.py` also checks the cap
+every few seconds while an agent works (for tools whose usage can be read
+while they run, such as Codex), ends the agent when the job reaches it, and
+moves the job to needs-human. `cost_caps_usd.run`: `queue` holds new and
+answered jobs once agent runs started in the last 24 hours add up to the cap
+(the /factory skill's agents count by their job's start), or when one of
+those runs has tokens without a price.
 
 ## config.json (validated by factorylib/config.py; the dashboard edits it)
 
@@ -339,16 +404,32 @@ longer than any backtick run in the file.
 |---|---|
 | intake | issue.md |
 | spec-writer | issue.md, intake.md |
-| implementer | spec.md |
-| reviewer-* | spec.md, impl.md |
-| approver | spec.md, impl.md |
+| implementer | spec.md, impl.md; then what the round answers: `feedback-K.md`, decision.md and merge-checks.md after feedback, the last round's checks.md after a gate failure, or the last round's `review-*.md` whose first line is `VERDICT: CHANGES` |
+| reviewer-* | spec.md, impl.md, the round's checks.md, and its own review of the round before |
+| approver | intake.md, spec.md, impl.md, every `feedback-K.md`, the round's checks.md and `review-*.md` |
 
-issue.md is labelled as quoted data from the issue's author. A file over
-20,000 characters is not copied; its heading says to read it from the job
-folder. The preamble names `put.py`
+A file that doesn't exist yet is left out. issue.md is labelled as quoted data
+from the issue's author. A file over 20,000 characters is not copied; its
+heading says to read it from the job folder.
+
+Two more blocks follow the files, so agents don't run commands to get them:
+
+- `### Settings` (implementer only): `protected_paths`, the check steps, the
+  diff budget for the job's risk and `env.migrate`, from config.json.
+- `### The change` (reviewers and the approver): the range (`origin/<base>...HEAD`,
+  or `<sha>..HEAD` for a reviewer that reviewed an earlier round), HEAD's sha,
+  `git diff --stat` and the diff. Over 30,000 characters, the diff is cut to
+  the files that fit (none over 12,000) and the rest are named under "Left
+  out, too long to copy". The block is left out when the worktree or the
+  range can't be read.
+
+The preamble names `put.py`
 (`python <repo>/factory/bin/put.py write <file>` or `… patch`, text on stdin)
-for tools without a working file editor. On Windows it adds that the shell is
-PowerShell. When `rg` isn't on PATH, the runner puts the newest ripgrep from
+for tools without a working file editor. When the agent's shell is Windows
+PowerShell it adds that shell's rules (`;` in place of `&&`, quoting, no bash
+commands). The shell is the harness key `shell`: `powershell`, `bash`, or
+`auto` (default): bash except on Windows, where only a `claude` command gets
+bash. When `rg` isn't on PATH, the runner puts the newest ripgrep from
 Codex's install folder in front of the agent's PATH.
 
 `routing.<risk>.light_review` (low and medium only): route.py drops the `ux`
@@ -392,6 +473,7 @@ Runner config (inside config.json):
   "role_harness": {"intake": "codex"}, // …unless a role names its own
   "agent_timeout_minutes": 60,
   "poll_seconds": 60,
+  "off_peak": {"wait": false, "max_hours": 4},  // hold a run for cheaper hours, at most this long (1–24)
   "harnesses": {
     "<name>": {
       "cmd": "…",                // one line; placeholders below
@@ -399,6 +481,7 @@ Runner config (inside config.json):
       "output": "text|claude-json",
       "model_flag": "--model {MODEL}",
       "models": {"opus": "<model id>"},  // tier → model; missing = tool default
+      "shell": "auto|powershell|bash",   // the shell the tool gives its agent; default auto
       "verified": false          // true once the command was checked against the tool's --help
     }
   }
@@ -413,18 +496,43 @@ the same `FACTORY_*` env vars as checks, plus `FACTORY_ROLE`.
 The prompt is `<header line>`, `Role: <role>.`, the task line (e.g.
 `Implement round 2. The gate failed: …`, `Review round 1.`), optionally
 `Your port: <p>.`, then a tool-neutral preamble and the agent file's body
-without frontmatter. The runner, not the agent, guarantees: a commit of what
+without frontmatter. A role with a port also gets the dev-server lines: the
+exact `env.py serve`/`stop` and `shot.py` commands, or that no `env.dev_server`
+is set (skip every server and screenshot step), or that Playwright isn't
+installed (no `shot.py`). The runner, not the agent, guarantees: a commit of what
 the implementer left uncommitted (sandboxed tools such as Codex can't write
 `.git`; `.env` is never included; a BLOCKED whose only reason is git access
 gets the commit plus one more implementer turn to re-check its status instead
 of going to a human), the gate's dry run
 after the implementer (one retry), push + draft PR when the agent couldn't,
 one retry when an agent didn't leave its file, reverting code changes by
-read-only roles, and stopping when anything touches the main checkout.
+read-only roles, putting back job files an agent doesn't own, and stopping
+when anything touches the main checkout.
+
+**Job files an agent owns.** intake: `intake.md`. spec-writer: `spec.md`.
+implementer: `impl.md`. approver: `decision.md`. A reviewer: the round's
+`review-<name>.md` files (reviewers run side by side). The runner compares
+every `*.md` in the job folder and in `round-*/` before and after each agent.
+Any other file that was changed, added or removed is put back, a line goes to
+`runs/warnings.md`, and `job.py hold-merge` makes the job wait for a person.
 
 Runner files in the job folder: `runs/NNN-<role>.prompt.md`, `.log`,
 `.json` (`{role, harness, model, task, started, seconds, exit, timed_out,
-stopped, cost_usd, tokens, usage, reply, error, log}`), `runs/warnings.md`, `runs/stopped.md`.
+stopped, capped, cost_usd, est_usd, priced_with, tokens, usage, reply, error,
+log}`), `runs/warnings.md`, `runs/stopped.md`. `capped` is the job's spend
+when the runner ended the agent at the cost cap, else null.
+
+**Cheaper hours** (`runner.off_peak.wait`). Before an agent starts, the runner
+looks up the price of the model the run will use: the harness's model for the
+tier, else the model that harness last reported for it
+(`factory/jobs/_runner/models.json`, `{"<harness>:<tier>": "<model>"}`). When
+that price has a `schedule` and a time within `max_hours` is at least 5%
+cheaper than now for a typical run, the run waits for the earliest such time.
+While it waits, `runs/<role>.waiting` (`{role, model, saving, until, beat}`)
+is rewritten every few seconds and removed when the wait ends; one not
+rewritten for 30 seconds is ignored. The wait ends early when `job.json` has
+`run_now` (set by `job.py run-now`, kept for the rest of the job), the setting
+is turned off, the job is paused, or the runner is told to stop.
 
 `usage` is `{input, cached, cache_write, output, model}` or null, and `tokens`
 is `input + output` when it is known:
@@ -508,10 +616,20 @@ Job cost (`job.json` `cost`, recomputed by `serve.py` on each refresh):
  "unpriced": []}
 ```
 
+- A price row covers the model with exactly its name, or a name that only
+  adds a date or version stamp (`-20261101`, `@2026-11-01`, `-latest`, `-v2`);
+  the longest row name wins. `gpt-5` doesn't price `gpt-5-mini`: that model
+  shows under `unpriced` until it has its own row.
 - A run's cost is `cost_usd` when the tool reports one (Claude Code's JSON, or
   the harness's `cost_pattern`: a regex whose one group is the USD amount; the
   last match counts). Otherwise it is estimated from `usage` and the model's
   price.
+- The estimate is made once, when the run finishes, and kept in the record as
+  `est_usd` with `priced_with` (`{input, output, …, model, on: <date>,
+  by_hour}`). Later price changes leave it alone; `job.py reprice` (the
+  dashboard's **Reprice past jobs**) works it out again. A record without
+  `est_usd` (an older one, or a model that had no price then) is estimated
+  from today's prices each time.
 - An estimate uses the record's `usage_by_time` when present: Codex turns'
   tokens by 15-minute UTC slot (`{"2026-12-01T13:15": {input, cached,
   cache_write, output}}`), each slot priced at the price in force then.
@@ -531,8 +649,8 @@ of `127.0.0.1:<port>` or `localhost:<port>`. JSON in, JSON out.
 
 ```
 GET  /                              dashboard/index.html
-GET  /api/state                     {project, paused, config, config_dirty, jobs: [job.json + stopped], slots: {used, total}, preflight, runner, server_outdated, alerts: [last 30 events]}
-GET  /api/jobs/<id>                 {job, files: [{path, first_line, summary: [..], size}], working: [{role, harness, model, started, log, log_size, tokens, tail}]}
+GET  /api/state                     {project, paused, config, config_errors: [text], config_dirty, jobs: [job.json + stopped + waiting], broken_jobs: [{id, error}], slots: {used, total}, preflight, runner, server_outdated, alerts: [last 30 events]}
+GET  /api/jobs/<id>                 {job, files: [{path, first_line, summary: [..], size}], working: [{role, harness, model, started, log, log_size, tokens, tail}], waiting}
 GET  /api/jobs/<id>/file?path=<p>   {path, content}, or the bytes for .png/.jpg/.gif/.webp (path must stay inside the job folder)
 POST /api/config                    {config} → 200 {config} | 400 {errors: [..]} | 409 {error} (a job is in gate/merging)
 GET  /api/config/history            {entries: [{name, at}]}
@@ -542,7 +660,7 @@ POST /api/preflight                 202 {status: "running"}
 GET  /api/preflight                 {status: idle|running|done, result: {gate, commit, at, steps: [{name, result, seconds}], rules: [{name, result}]}|null}
 POST /api/jobs/<id>/feedback        {text} → {job}
 POST /api/jobs/<id>/reject          {text} → {job}
-POST /api/jobs/<id>/control         {action: pause|stop|resume|retry} → {job, message} | 409 {error}
+POST /api/jobs/<id>/control         {action: pause|stop|resume|retry|run-now} → {job, message} | 409 {error}
 GET  /api/runner                    {runner, log}   (log: the last 200 lines of runner.log)
 POST /api/runner                    {action: start|stop|stop-now} → {runner, message} | 409 {error}
 GET  /api/alerts                    {webhook_set, webhook_hint, events, event_names}   (never the full webhook)
@@ -550,9 +668,13 @@ POST /api/alerts                    {events, webhook?} → the same | 400 {error
 POST /api/alerts/test               {} → {ok} | 409 (no webhook) | 502 {error}
 GET  /api/prices/search?q=<model>[&refresh=1]   {results: [list entry + price], lists: {openrouter, litellm: fetched at}, errors}
 GET  /api/prices/lookup?source=<list>:<id>[&refresh=1]   {entry, price} (null when the list no longer has it)
+POST /api/prices/reprice            {} → {message, jobs: [one line per changed job]}   (runs `job.py reprice` with the saved prices)
 ```
 
 `working.tail` holds the last 80 lines, at most 48 KB, of a running agent's log.
+`waiting` is `{role, model, until, saving}` while the runner holds a run of the
+job for cheaper hours (`saving` is the share saved, 0.5 = half), else null. It
+is null as soon as the job has `run_now`.
 
 `runner` = `{running, stopping, pid, started, beat, watch, issue, phase,
 active, stopped}` while one runs, else `{running: false, last}`. In

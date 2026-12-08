@@ -73,6 +73,77 @@ def estimate(rec, u, p, running=False):
     return usage.cost_of(u, price_list.price_at(p, jobs.now() if running else rec.get("started")))
 
 
+def _model(rec, u):
+    return (u or {}).get("model") or (rec.get("model") if rec.get("model") not in (None, "(tool default)") else None)
+
+
+def run_cost(rec, u, prices, running=False):
+    """(usd, "reported" | "estimated") for one run, or (None, None) when it can't be priced.
+    In order: what the tool reported; the estimate kept when the run finished; an estimate
+    from today's prices (a run that had no price then, or one still going)."""
+    if isinstance(rec.get("cost_usd"), (int, float)):
+        return rec["cost_usd"], "reported"
+    if not running and isinstance(rec.get("est_usd"), (int, float)):
+        return rec["est_usd"], "estimated"
+    p = _price(prices, _model(rec, u)) if u else None
+    return (estimate(rec, u, p, running), "estimated") if p else (None, None)
+
+
+def frozen(rec, u, prices):
+    """(est_usd, priced_with) to keep in a finished run's record, or (None, None) when the tool
+    reported its cost, left no token counts, or its model has no price. Kept so that a later
+    price change doesn't rewrite what past work cost; `job.py reprice` applies new prices."""
+    if isinstance(rec.get("cost_usd"), (int, float)) or not u:
+        return None, None
+    model = _model(rec, u)
+    p = _price(prices, model)
+    if not p:
+        return None, None
+    used = {k: p[k] for k in price_list.PRICE_KEYS if k in p}
+    used.update(model=model, on=jobs.now()[:10], by_hour=bool(p.get("schedule")))
+    return round(estimate(rec, u, p), 6), used
+
+
+def _records(job_id):
+    runs = paths.job_dir(job_id) / "runs"
+    for f in sorted(runs.glob("*.json")) if runs.exists() else []:
+        try:
+            rec = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(rec, dict) and rec.get("role"):
+            yield f, rec
+
+
+def reprice(job_id, prices):
+    """Work every finished run's estimate out again from its tokens and today's prices.
+    Returns how many runs changed."""
+    changed = 0
+    for f, rec in _records(job_id):
+        est, used = frozen(rec, rec.get("usage"), prices)
+        if est is not None and (rec.get("est_usd") != est or rec.get("priced_with") != used):
+            rec["est_usd"], rec["priced_with"] = est, used
+            atomic_write(f, json.dumps(rec, indent=2) + "\n")
+            changed += 1
+    return changed
+
+
+def runs_spend(job_id, prices, since):
+    """(usd of every finished run, usd of the runs started at or after `since`, whether a run
+    since then has no cost). `since` is an aware datetime."""
+    total, recent, unknown = 0.0, 0.0, False
+    for _, rec in _records(job_id):
+        started = price_list.parse_time(rec.get("started"))
+        is_recent = bool(started and started >= since)
+        usd, _ = run_cost(rec, rec.get("usage"), prices)
+        if usd is None:
+            unknown = unknown or (is_recent and bool(rec.get("usage")))  # tokens, but no price for them
+            continue
+        total += usd
+        recent += usd if is_recent else 0.0
+    return total, recent, unknown
+
+
 def runner_summary(job_id, prices):
     """Tokens and cost of the agents the runner started (runs/*.json), plus the ones running now
     (runs/*.live). Cost comes from the tool when it reports one (Claude Code), else from the
@@ -107,7 +178,7 @@ def runner_summary(job_id, prices):
                                      "reported": 0.0, "estimated": 0.0})
         a["runs"] += 1
         count += 1
-        model = (u or {}).get("model") or (rec.get("model") if rec.get("model") not in (None, "(tool default)") else None)
+        model = _model(rec, u)
         a["model"] = model or a["model"]
         if u:
             tok = usage.total(u)
@@ -119,14 +190,9 @@ def runner_summary(job_id, prices):
             a["exact"] = a["exact"] and running  # an old count without cached input is too low
         a["tokens"] += tok
         totals["total"] += tok
-        cost = rec.get("cost_usd") if isinstance(rec.get("cost_usd"), (int, float)) else None
-        kind = "reported" if cost is not None else None
+        cost, kind = run_cost(rec, u, prices, running)
         if cost is None and u:
-            p = _price(prices, model)
-            cost = estimate(rec, u, p, running) if p else None
-            kind = "estimated" if p else None
-            if p is None:
-                unpriced.add(model or rec.get("harness") or "unknown model")
+            unpriced.add(model or rec.get("harness") or "unknown model")
         if cost is None:
             if not running:
                 partial = True

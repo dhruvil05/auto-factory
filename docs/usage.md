@@ -22,7 +22,8 @@ the repository the factory is installed in.
 4. The job moves through spec, implementation, gate and review. The board shows
    where it is.
 5. If the approver may auto-merge, it merges. Otherwise the job waits for you
-   (label `factory:needs-human`) with a specific question.
+   (label `factory:needs-human`) with a specific question. Only the commit
+   that passed the gate and the reviews is merged.
 6. Answer with feedback (another round starts) or reject it.
 
 ## Running the agents
@@ -78,6 +79,10 @@ keeps running when the dashboard stops. In watch mode the runner:
 - keeps going until **Stop** (finish the steps in progress) or **Stop now** (end
   the running agents).
 
+With [Cheaper hours](configuration.md#cheaper-hours) on, the runner holds a run
+that would start while its model costs more, until the price drops. The job's
+card shows when it will start, and **Run now** on its page starts it at once.
+
 ## The dashboard
 
 ```bash
@@ -94,6 +99,22 @@ Every job by stage: planning, building, reviewing, waiting for you, done. The to
 bar starts and stops the runner and pauses the whole factory; the summary adds up
 what all jobs spent in money and tokens.
 
+- **Needs you:** every job that can't move without you, in one lane (first on
+  phones): approved jobs waiting for your merge, jobs that stopped for a
+  decision, and jobs the runner stopped after a failure, each with the reason
+  in a sentence. A job the runner stopped is listed first; open it, fix the
+  cause, then press **Retry**.
+- **The Needs you button** in the top bar shows the same count on every page
+  and lists those jobs when pressed. The count is also in the browser tab's
+  title, like `(2) my-app · Board`. Jobs that wait for the issue's author are
+  in the lane but not in this count, because you can't move them.
+- **Runner is off:** when no runner is working, a note above the board says
+  so, with how many jobs in progress aren't moving and **Start the runner**.
+  **Hide** is for when you run the agents another way (`/factory run`); the
+  note comes back after the runner has run and stopped again.
+- **Bars under the top bar** report what stops the whole factory: a settings
+  file that isn't valid (with what is wrong and a link to Settings), a job
+  whose file can't be read, or a lost connection.
 - **Search:** the box filters the Board and List views as you type. It matches
   the title, issue number (`#15`), PR (`pr 16`), stage, risk, area, and words
   like `paused`, `stopped` or `waiting`. Every word must match. `/` jumps to
@@ -102,7 +123,8 @@ what all jobs spent in money and tokens.
   list) scrolls on its own, so the header, summary and search stay in view.
   Phones scroll the page as usual.
 - **Refresh:** the board refreshes every few seconds without losing your
-  search or scroll position.
+  search or scroll position. It keeps refreshing while Settings has unsaved
+  edits; your edits are left alone.
 
 ![The board, with jobs grouped by stage and a spending summary](screenshots/board.png)
 
@@ -140,7 +162,8 @@ top (7, 30 or 90 days, or All) scopes the tiles and charts.
 
 Hover or tab to any mark for its numbers. Each card's **Table** button shows the
 same numbers as a table. Costs match each job's Cost card: reported by the agent
-tool, or estimated from Settings → Prices (marked ≈). Estimates assume upcoming
+tool, or estimated from Settings → Prices as they were when each run finished
+(marked ≈). Estimates assume upcoming
 tasks look like the finished ones, so they get better as more jobs merge.
 
 ![The Dashboard tab: tiles, estimates for upcoming tasks with a 30-day projection, cost vs tokens, stage times, token split, jobs per day, outcomes and models](screenshots/dashboard.png)
@@ -211,6 +234,7 @@ python factory/bin/job.py pause 45         # hold job #45 after its current step
 python factory/bin/job.py pause 45 --now   # hold it now, stopping its agent
 python factory/bin/job.py unpause 45       # resume it
 python factory/bin/job.py retry 45         # retry a job the runner stopped
+python factory/bin/job.py run-now 45       # don't wait for cheaper hours with this job
 python factory/bin/job.py pause            # stop all new work (writes factory/PAUSE)
 python factory/bin/job.py unpause          # allow new work again
 python factory/bin/job.py archive 45       # zip a finished job into factory/archive/
@@ -239,7 +263,9 @@ implements and Claude reviews.
 Any CLI works if it can run non-interactively, read a prompt from stdin or a
 file, use a shell, and edit files in the working folder. The agents'
 instructions stay in `.claude/agents/*.md` for every tool. The runner adds a
-short tool-neutral preamble, runs the gate's dry run after the implementer,
+short tool-neutral preamble (with the shell's rules on Windows), copies the
+files and the diff each agent judges into its prompt (see
+[Configuration](configuration.md#agent-tools)), runs the gate's dry run after the implementer,
 pushes and opens the PR itself when a sandbox blocks the network, and reverts
 code changes made by agents that should only read. Tools without a working
 editor can pipe text to `factory/bin/put.py`.

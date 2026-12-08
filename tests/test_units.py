@@ -242,6 +242,15 @@ class UsageTest(unittest.TestCase):
                                (100 + 85 + 100 + 400) / 1e6)
         self.assertEqual(usage.price_for({"claude-opus-5-5": 1}, "claude-opus-5-5-20261101"), 1)
         self.assertIsNone(usage.price_for({"a": 1}, None))
+        # a price covers its own model and dated or versioned names of it, never another model
+        prices = {"gpt-5": 1, "gpt-5-mini": 2, "deepseek-flash": 3}
+        self.assertEqual(usage.price_for(prices, "gpt-5-mini"), 2)
+        self.assertEqual(usage.price_for(prices, "gpt-5-mini-2026-08-07"), 2)   # the longest name wins
+        self.assertEqual(usage.price_for(prices, "gpt-5-2026-08-07"), 1)
+        self.assertEqual(usage.price_for(prices, "gpt-5@latest"), 1)
+        self.assertIsNone(usage.price_for(prices, "gpt-5-nano"))               # no price of its own: unpriced
+        self.assertIsNone(usage.price_for(prices, "gpt-50"))
+        self.assertIsNone(usage.price_for(prices, "deepseek-flash-lite"))
         c = cfg(prices_usd_per_mtok={"deepseek-flash": {"input": 0.3, "output": 1.2}})
         self.assertEqual(config.validate(c), [])
         c = cfg(prices_usd_per_mtok={"deepseek-flash": {"input": 0.3}})
